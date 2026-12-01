@@ -1,30 +1,26 @@
 name: Preview
 
-# Builds the whole site, every version listed in versions.toml, and deploys it to Cloudflare Pages:
-# every push to this branch, data-model, storage-format or rfcs (or a run by hand) at
-# https://spatialdata-spec.pages.dev/ (the current state), every pull request against one of them at
+# Builds the whole site, every version listed in versions.toml, for a pull request against this
+# branch, data-model, storage-format or rfcs, and deploys it to Cloudflare Pages at
 # https://pr-<number>.spatialdata-spec.pages.dev/, which the pull request links as a deployment
 # ("View deployment"). data-model, storage-format and rfcs run this workflow too, with content set
-# to their name: the commit of the push or pull request is then the data model of every version
+# to their name: the commit of the pull request is then the data model of every version
 # (build.py --data-model-source), the current storage format version (ref = "storage-format"), or
 # the RFCs (build.py --rfcs-source).
 # Until the switch to these two branches, main, which holds all versions side by side, runs it
 # with content: history-draft, for previews of its pull requests: every version is then built from
-# the output of its tools/write_history.py --out. Neither is the published site, which site.yaml
-# deploys to GitHub Pages; both are kept out of search engines, and every page carries a banner
-# that says it is a preview and links to the published site (build.py --preview-of). Needs the repository secrets
-# CLOUDFLARE_API_TOKEN (permission: Cloudflare Pages, Edit) and CLOUDFLARE_ACCOUNT_ID, and a Pages
-# project "spatialdata-spec" whose production branch is site.
+# the output of its tools/write_history.py --out. The published site is deployed by site.yaml to
+# GitHub Pages (https://spatialdata-spec.scverse.org/); previews are kept out of search engines,
+# and every page carries a banner that says it is a preview and links to the published site
+# (build.py --preview-of). Needs the repository secrets CLOUDFLARE_API_TOKEN (permission:
+# Cloudflare Pages, Edit) and CLOUDFLARE_ACCOUNT_ID, and a Pages project "spatialdata-spec".
 # The build runs without secrets and hands the site on as the artifact "site"; the deploy job uploads
 # it. Pull requests from forks get no secrets: for them, fork-preview.yaml of main (a workflow_run
 # of this workflow) deploys the artifact once a maintainer approves the environment fork-preview.
 
 on:
-  push:
-    branches: [site]
   pull_request:
     branches: [site]
-  workflow_dispatch: # e.g. after the branches of older versions changed
   workflow_call:
     inputs:
       content:
@@ -52,8 +48,8 @@ jobs:
     env:
       CONTENT: ${{ inputs.content }}
       # links between versions are absolute: they lead to this deployment itself
-      SITE_URL: ${{ github.event_name == 'pull_request' && format('https://pr-{0}.spatialdata-spec.pages.dev/', github.event.pull_request.number) || 'https://spatialdata-spec.pages.dev/' }}
-      PR: ${{ github.event.pull_request.number }} # empty but for a pull request
+      SITE_URL: https://pr-${{ github.event.pull_request.number }}.spatialdata-spec.pages.dev/
+      PR: ${{ github.event.pull_request.number }}
     steps:
       - name: Check out the website code (this commit, or site when called by another branch)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,8 +100,8 @@ jobs:
           EOF
       - name: Build every version in versions.toml
         run: |
-          # every page carries a banner: a preview (of pull request $PR), and a link to the published site
-          preview=(--preview-of https://spatialdata-spec.scverse.org/ ${PR:+--pr "$PR"})
+          # every page carries a banner: a preview of pull request $PR, and a link to the published site
+          preview=(--preview-of https://spatialdata-spec.scverse.org/ --pr "$PR")
           if [ "$CONTENT" = data-model ]; then
             uv run build.py "${preview[@]}" --data-model-source .content
           elif [ "$CONTENT" = rfcs ]; then
@@ -134,14 +130,13 @@ jobs:
     name: Deploy to Cloudflare Pages
     needs: build
     # secrets are not available to pull requests from forks: fork-preview.yaml of main deploys them
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     environment:
-      name: ${{ github.event_name == 'pull_request' && 'preview' || 'site-preview' }}
-      url: ${{ github.event_name == 'pull_request' && format('https://pr-{0}.spatialdata-spec.pages.dev/', github.event.pull_request.number) || 'https://spatialdata-spec.pages.dev/' }}
+      name: preview
+      url: https://pr-${{ github.event.pull_request.number }}.spatialdata-spec.pages.dev/
     env:
-      # branch of the Pages project: site (production) or pr-<number>, each at its own URL
-      BRANCH: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'site' }}
+      BRANCH: pr-${{ github.event.pull_request.number }} # branch of the Pages project, at its own URL
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:

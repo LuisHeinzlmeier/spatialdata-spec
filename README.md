@@ -22,7 +22,7 @@ root, and every other build links to them there.
 | `site/_ext/data_model_blocks.py` | marks the data model text that the storage format page includes (between the `% begin`/`% end` markers of `data-model.md`) with a side rule and a "Data model" label |
 | `pages/` | pages only at the root: the contributing guide and the pages showing the latest state for every version (implementations); every other build links to them there, its navigation lists them (`static_nav.py`). The RFCs of the branch `rfcs` join them there, and `build.py` writes the table on `rfcs.md` from their headers |
 | `.github/workflows/site.yaml` | checks, builds and, on a push to this branch, deploys the site to GitHub Pages |
-| `.github/workflows/preview.yaml` | builds the site and deploys it to Cloudflare Pages, out of search engines: every push to this branch, `data-model`, `storage-format` or `rfcs` at `https://spatialdata-spec.pages.dev/`, every pull request against one of them at `https://pr-<number>.spatialdata-spec.pages.dev/` |
+| `.github/workflows/preview.yaml` | builds the site for every pull request against this branch, `data-model`, `storage-format` or `rfcs` and deploys it to Cloudflare Pages at `https://pr-<number>.spatialdata-spec.pages.dev/`, out of search engines (the published site: `site.yaml`) |
 
 ## Building locally
 
