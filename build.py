@@ -126,13 +126,11 @@ def path_of(version):
 
 
 def data_models(versions):
-    """One build per data model version, from the newest released storage format that encodes it."""
+    """One build per data model version, from the newest released storage format that encodes it, or,
+    for a data model that only a draft encodes (the development version), from that draft."""
     builds = {}
-    for v in versions:
-        if not v.get("draft"):
-            builds.setdefault(
-                v["data_model"], {"ref": v["ref"], "source": v.get("source"), "data_model": v["data_model"]}
-            )
+    for v in sorted(versions, key=lambda v: bool(v.get("draft"))):
+        builds.setdefault(v["data_model"], {"ref": v["ref"], "source": v.get("source"), "data_model": v["data_model"]})
     return list(builds.values())
 
 
@@ -482,14 +480,17 @@ def main():
         latest = {"ref": preferred["ref"], "source": preferred.get("source"), "latest": True, "rfcs_from": rfcs}
         versions = [latest, *data_models(versions), *versions]
     # the release tag of each storage format version, by the branch its text comes from
-    release_tags = {v["ref"]: f"storage-format-{v['storage_format']}" for v in listing["version"]}
+    # a version may name its tag: the series "0.4" is built from its newest patch, tag storage-format-0.4.1
+    release_tags = {v["ref"]: v.get("tag", f"storage-format-{v['storage_format']}") for v in listing["version"]}
     for version in versions:  # the root and a preview show the data model of the preferred version
         model = version.get("data_model") or preferred["data_model"]
         if model in data_model_from:
             version["data_model_from"] = data_model_from[model]
         sources = {
             "content": provenance(version, release_tags.get(version["ref"])),
-            "data_model": provenance(version["data_model_from"], f"data-model-{model}")
+            "data_model": provenance(
+                version["data_model_from"], version["data_model_from"].get("tag") or f"data-model-{model}"
+            )
             if version.get("data_model_from")
             else None,
         }

@@ -27,11 +27,21 @@
 ref = "rfcs"
 
 [[data_model]]
+version = "dev"
+ref = "data-model" # the development version: changes merged since the last release
+
+[[data_model]]
 version = "1.0"
-ref = "data-model" # released as the tag data-model-1.0
+ref = "maintenance/data-model-1.0" # released as the tag data-model-1.0
 
 [[version]]
-ref = "storage-format" # released as the tag storage-format-0.4
+ref = "storage-format" # the development version: changes merged since the last release
+data_model = "dev"
+storage_format = "dev"
+draft = true
+
+[[version]]
+ref = "maintenance/storage-format-0.4" # released as the tag storage-format-0.4
 data_model = "1.0"
 storage_format = "0.4"
 preferred = true

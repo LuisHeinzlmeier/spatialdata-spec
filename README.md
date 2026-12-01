@@ -41,9 +41,14 @@ instead of its tag (for example the output of `tools/write_history.py --out` on 
 
 ## Releasing a version
 
-1. Tag the release commit of `main` as `storage-format-<version>`.
-2. Add the tag to `versions.toml` on this branch, above the previous release, and move `preferred`
-   to it. Never change the directory of a published version: it is part of every permalink.
+1. Tag the release commit of `storage-format` as `storage-format-<version>` (and of `data-model` as
+   `data-model-<version>`, if the data model changes).
+2. Make `maintenance/storage-format-<version>` (and `maintenance/data-model-<version>`) from the tag.
+3. In `versions.toml` on this branch, build the version from its maintenance branch, above the
+   previous release, and move `preferred` to it. A patch release (0.4.1) instead moves the
+   maintenance branch of its version (0.4) to the new tag and names the tag in that version's entry
+   (`tag = "storage-format-0.4.1"`); its directory stays. Never change the directory of a published
+   version: it is part of every permalink.
 
 ## License
 

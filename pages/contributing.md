@@ -107,22 +107,17 @@ data model is written once, for every storage format that encodes it. Releases a
 `data-model-<version>` and `storage-format-<version>`, the text as first released; they are never
 moved.
 
-Each branch holds the current version of its part, with the corrections made since its release:
-bug fixes to the prose, clarifications and non-normative additions, which do not open a new version.
-They are pull requests against the branch, and the website shows them once merged. Under its
-title, each specification page says whether its text is as released or corrected since, linking the
-changes; its footer names the commit the text was built from and the release tag. Older versions
-stay as tagged; a correction to one, if needed, goes into a branch
-`maintenance/storage-format-<version>` (or `maintenance/data-model-<version>`) made from its tag,
-which the website then shows. A correction that touches both parts is two pull requests, one
-against each branch, that link to each other.
+The branches hold the **development version**: changes are pull requests against them, merged once
+accepted, and the website shows the result as `dev`, next to the released versions, until a release
+collects them. A change that touches both parts is two pull requests, one against each branch, that
+link to each other. A change that needs a new version also gives the draft's container format
+version a `-dev` suffix and lists the change in {ref}`storage-next`.
 
-A change that needs a new version makes the branch the draft of that version. Before its first such
-change, the current version gets its maintenance branch, which the website shows from then on. The
-pull request also
-gives the draft's container format version a `-dev` suffix, marks the version as draft in the version
-history, and lists the change in {ref}`storage-next`. Further changes for the same version edit the
-draft.
+Each released version is built from a branch `maintenance/storage-format-<version>` (or
+`maintenance/data-model-<version>`) made from its tag. It takes only corrections: bug fixes to the
+prose and clarifications, which change neither what is valid nor what is recommended. Under its
+title, each specification page says whether its text is as released or corrected since, linking the
+changes; its footer names the commit the text was built from and the release tag.
 
 ### When a new version starts
 

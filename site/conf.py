@@ -162,6 +162,11 @@ elif spec_preview_pr:
         f"Preview build of pull request #{spec_preview_pr}. Not the published specification. "
         f'<a href="{repository_url}/pull/{spec_preview_pr}">Discussion</a>.'
     )
+elif spec_storage_format == "dev":
+    announcement = (
+        "<strong>Development version</strong>: changes merged since the last release, not yet released. "
+        f'See the <a href="{site_url}">current release</a>.'
+    )
 elif spec_draft:
     announcement = f'Draft under development. <a href="{repository_url}/issues">Report a problem / give feedback</a>.'
 else:
