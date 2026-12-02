@@ -51,7 +51,8 @@ dataset (27 µm, see RFC 3) are borderline, and smaller ones do not.
 ### Spatial order
 
 The grid, the metadata (`spatial_index`) and the tile index (`tile_offsets`) are those of RFC 3, with a
-single level, applied to the centroids of the shapes:
+single level, applied to the centroids of the shapes. The level has no fraction `P` (the shapes are
+not sampled), and there is no feature-major table:
 
 ```text
 c_i = centroid(geometry_i)                 # circles: the center
@@ -76,20 +77,16 @@ shapes at the edges of a view); a larger margin is allowed, and only makes queri
 "spatial_index": {
   "version": "0.1.0-draft",
   "axes": ["x", "y"],
-  "levels": [{"origin": [0.0, 0.0], "tile_size": [53.5, 53.5], "grid_shape": [226, 132], "P": 1.0}],
+  "levels": [{"origin": [0.0, 0.0], "tile_size": [53.5, 53.5], "grid_shape": [226, 132]}],
   "margin": [30.8, 21.9],
-  "table": "table",
-  "parquet": "spatial_index.parquet.json"
+  "table": "table"
 }
 ```
 
-**The grid of the shapes.** Each element has its own grid (RFC 3), chosen for its own data: the shapes
+**The grid of the shapes.** Each element has its own, independent grid (RFC 3), chosen for its own data: the shapes
 by the rule of [When to use it](#when-to-use-it), the points by their density (RFC 3, "Choosing the tile
 size and the rates"). The two usually want different tile sizes (in the example above, about 27 µm for
 the transcripts and 53.5 µm for the cells), and the grid of each element covers its own bounding box.
-When a client loads points and shapes tile by tile, writers SHOULD choose nested grids: the same origin,
-and a tile size of the shapes equal to that of a level of the points (with the merge rule, a power of 2
-times the tile size of level 0), so that each tile of the shapes is a union of tiles of the points.
 Several tiles can share a row group (Parquet) or a shard (Zarr).
 
 ### Geometry
@@ -108,8 +105,8 @@ table.X               CSR (cells × genes)       # as today
 table.layers["X_csc"] CSC (same values)         # gene-major: one gene for all cells in one read
 ```
 
-Celldega needs CSC to color cells by gene. Vitessce uses it for DotPlot without memory spikes. The name
-of the CSC layer SHOULD be `X_csc` (other names, such as `csc_counts` in spatialdata-db, are allowed).
+Both are written by default. Celldega needs CSC to color cells by gene. Vitessce uses it for DotPlot
+without memory spikes. The name of the CSC layer SHOULD be `X_csc` (other names, such as `csc_counts` in spatialdata-db, are allowed).
 
 The table MUST annotate the shapes (its `region` is the shapes element, its `instance_key` the index of
 the shapes); if it does not, this section does not apply, and making sure it does is the responsibility
@@ -118,8 +115,7 @@ that the tile index also slices the table: the rows of tile $k$ in the table are
 `[tile_offsets/0[k], tile_offsets/0[k + 1])`. `spatial_index` then names the table (`"table"`, above);
 without it, readers join on the instance id.
 
-> **TODO(Luca):** CSR + CSC both by default and configurable (Ilan), or CSC optional? Is this a
-> SpatialData rule, or an AnnData convention (Ilan)? An API in spatialdata, called by spatialdata-io
+> **TODO(Luca):** Is CSR + CSC a SpatialData rule, or an AnnData convention (Ilan)? An API in spatialdata, called by spatialdata-io
 > readers?
 
 ### Levels
@@ -145,15 +141,15 @@ side). Possible extensions, not part of this version:
 
 ### File layout
 
-As in RFC 3, the same in Parquet and in Zarr; in Parquet with the Parquet sidecar (part files in
-order and the first row of each):
+As in RFC 3, the same in Parquet and in Zarr, but without the Parquet sidecar: in Parquet the shapes
+MUST be a single file, as today, so the offsets are row numbers of that file (the 399,000 cells of the
+kidney example take 69 MB).
 
 ```text
 shapes/<name>/
 ├── zarr.json                      # attrs incl. spatial_index (+ margin)
-├── spatial_index.parquet.json     # Parquet only
 └── spatial/
-    ├── shapes.parquet/            # rows sorted by tile, GeoArrow geometry, part files
+    ├── shapes.parquet             # rows sorted by tile, GeoArrow geometry, one file
     └── tile_offsets/0             # as in RFC 3
 tables/<name>/
 ├── X/                             # CSR
@@ -169,19 +165,31 @@ the shapes format, not readable by older readers. GeoArrow needs a recent GeoPan
 
 ## Related work
 
+:::{dropdown} Related formats
+
 - Celldega ([#1251](https://github.com/scverse/spatialdata/discussions/1251),
   [PR #423](https://github.com/scverse/spatialdata-io/pull/423)): the same tile-major grid for
-  transcripts and cells, `geoarrow.polygon`, `layers["X_csc"]`.
+  transcripts and cells, `geoarrow.polygon`, `layers["X_csc"]`. Two differences from this RFC:
+  - Celldega requires the cells to use the grid of the transcripts; here each element has its own,
+    independent grid. This generalizes to several points elements with different bounds and densities
+    (e.g. transcripts of several assays, or of several sections), and to several shapes elements (e.g.
+    cells and nuclei), each with the tile size that suits its data.
+  - Celldega writes one row group per tile, 400 tiles per file, so the cells of a large grid are split
+    into several files (75 for the kidney cells on tiles of 53.5 µm). Here the tile index addresses
+    rows, so a row group holds many tiles (see RFC 3, "Points as a tall table"), and the shapes fit in
+    a single file.
 - TissUUmaps: reads only CSC.
 
-Considered and not chosen:
+:::
 
-- One grid shared by the points and the shapes of a dataset, with a "leftover" tile for the shapes
-  whose centroid falls outside the grid of the points: the two elements want different tile sizes,
-  every reader would have to read the leftover tile, and avoiding it would require the grid of the
-  points to cover the shapes. Nested grids give the same alignment.
+:::{dropdown} Considered and not chosen
+
+- The Parquet sidecar of RFC 3 (part files and their first rows): the shapes of a dataset fit in one
+  Parquet file, so the row numbers are direct.
 - A rule to find the table rows of shapes annotated only indirectly (e.g. a table annotating the cell
   labels, matched to the boundaries through a column): out of scope, the table must annotate the shapes.
+
+:::
 
 ## Implementation
 

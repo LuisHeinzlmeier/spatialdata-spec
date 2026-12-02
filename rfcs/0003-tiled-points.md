@@ -18,7 +18,7 @@ in view, or only those of the genes shown; zoomed out, they load a density-prese
 resources they have available allow (memory, bandwidth, rendering time). Shapes are in [RFC 4](0004-tiled-shapes.md).
 
 :::{figure} img/0003-summary.svg
-:alt: Overview of the spatial index. Top: 44 points of genes A and B and of a rare gene C (3 points, one kept at level 1, none at level 2) on a rectangular support, shown at three levels; level 0 on a grid of 8 × 4 rectangular tiles holds all the points (p < 1), level 1 on 4 × 2 tiles holds those with p < 0.3, level 2 on 2 × 1 tiles holds those with p < 0.1. Each point has a random value p in [0, 1), shown on a ruler split into bands 2, 1 and 0 at 0.1 and 0.3. Bottom: the tile-major table holds every point once, as bands (coarsest first), tiles inside each band and rows sorted by p; tile_offsets point at the first row of each tile, and the row groups follow the tiles, with small tiles of a band sharing one row group. Two queries are shown. View 1 (dashed red), one tile of level 1 with all genes: it reads level 1, so the tile-major table reads two compact ranges, the rows of band 2 in the tile of level 2 that contains it and the rows of that tile in band 1 (5 rows). The feature-major table holds the same points sorted by gene, then band, then tile, then p: the 3 points of the rare gene C are one short range at its end. Inside each gene and band the rows are again grouped by tile, shown by separators in both tables. Its tile_offsets point at the start of each tile inside each gene's band, and its row groups follow one gene in one band, with small ones sharing a row group. For view 1 the feature-major table reads the same 5 rows, but as one range per gene and band, found through its tile_offsets. View 2 (dashed green), another region with only the rare gene C selected, drawn on all three levels: it fits, so all its bands are read, at every level. The tile-major table reads all the rows of the tiles of view 2 in every band (6 rows in 4 ranges) and discards the other genes, drawn faded, to keep 1 row of gene C; the feature-major table reads only that row.
+:alt: Overview of the spatial index. Top: 44 points of genes A and B and of a rare gene C (3 points, one kept at level 1, none at level 2) on a rectangular support, shown at three levels; level 0 on a grid of 8 × 4 rectangular tiles holds all the points (p < 1), level 1 on 4 × 2 tiles holds those with p < 0.3, level 2 on 2 × 1 tiles holds those with p < 0.1. Each point has a random value p in [0, 1), shown on a ruler split into bands 2, 1 and 0 at 0.1 and 0.3. Bottom: the tile-major table holds every point once, as bands (coarsest first), tiles inside each band and rows sorted by p; tile_offsets point at the first row of each tile, and the row groups follow the tiles, with small tiles of a band sharing one row group. Two queries are shown. View 1 (dashed red), one tile of level 1 with all genes: it reads level 1, so the tile-major table reads two compact ranges, the rows of band 2 in the tile of level 2 that contains it and the rows of that tile in band 1 (5 rows). The feature-major table holds the same points sorted by gene, then p, so by gene, then band: the 3 points of the rare gene C are one short range at its end. Its feature_offsets point at the start of each gene and at the end of each of its levels, and its row groups follow one gene in one band, with small ones sharing a row group. View 1 reads from the tile-major table. View 2 (dashed green), another region with only the rare gene C selected, drawn on all three levels: it fits, so all its bands are read, at every level. The tile-major table reads all the rows of the tiles of view 2 in every band (6 rows in 4 ranges) and discards the other genes to keep 1 row of gene C; the feature-major table reads the 3 rows of gene C as one range and discards the 2 outside the view.
 
 Overview of the spatial index; each part is described in the text.
 :::
@@ -29,20 +29,9 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be interpreted a
 [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119). Key words have this meaning only in capitals
 ([RFC 8174](https://www.rfc-editor.org/rfc/rfc8174)).
 
-### Motivation
-
-Without an index, a reader can already skip the Parquet row groups whose minimum and maximum
-coordinates fall outside a box, and data written in spatially grouped row groups (as by the 10x
-Xenium and Atera software) then answer box queries quickly on a local disk: in a test with 1.2 billion
-transcripts, a 200 µm box kept 15% of the row groups and scanned 176 million rows to return 0.5 million
-points, in 0.2 s on a 14-core laptop with the data in memory. This does not hold remotely, where the
-same query reads gigabytes instead of the few megabytes of the tiles in view; it cannot sample, so a
-zoomed-out view reads every row group; and it cannot select features, unless the data happen to be sorted
-by feature. These are the cases the index is for.
-
 ### Scope
 
-- In scope: points, 2-D and 3-D; spatial indexing via chunking and sorting; tile-major order and feature-major order; sampled levels; a per-point random value $p$.
+- In scope: points, 2-D and 3-D; spatial indexing via chunking and sorting inside the chunks; tile-major order and feature-major order; sampled levels for subsetting data via a per-point random value $p$.
 - Out of scope: shapes ([RFC 4](0004-tiled-shapes.md)), the matrix of a table annotating the shapes and its sparse storage (CSR/CSC, RFC 4), aggregation to cells or bins (square/hexagonal), spatial orders inside tiles (Morton, Hilbert), ordering of the tiles other than C order (e.g. Morton).
 
 ## Data model
@@ -52,47 +41,38 @@ The data model does not depend on how the points are stored, in Parquet or in Za
 
 ### Overview
 
-This section is an overview: it lists all the terms of the spatial index and how they relate. Each
-is defined in the sections that follow, starting from the tiles, then $p$, which defines levels and
-bands on top of them; [Summary](#summary) lists them again in a table, with which are required. The
-terms are in three layers: the data, the data model and the storage format.
+This section gives the idea of the spatial index. The sections that follow define each part, and
+[Summary](#summary) lists them in a table, with which are required. The description has three layers.
 
-**Data.** The points with their columns (coordinates, feature, any other) are always there, as
-today. The data model and the storage format of the spatial index are optional: an element may have
-no spatial index at all. If it has one, some of its parts MUST be present, others SHOULD or MAY be.
+**Data.** The points, one row each, with their columns (coordinates, feature, any other), as today.
+The spatial index is optional: an element may have none.
 
-**Data model.** It says which tile and which level each point belongs to:
+**Data model.** It says in which region of space, and at which level of detail, each point is:
 
-- grid parameters: the axes; per axis, the origin $o_a$ and the tile size
-  $s_a$ of level 0; the grid of every coarser level, which refines the next one (recommended recipe:
-  the merge rule) ([Grid and tiles](#grid-and-tiles));
-- sampling parameters: a random value $p$ per point, and the fraction $P^{(l)}$ of each level, a
-  fixed rate, by default the ratio of the tile volumes of level 0 and level $l$ ($1/2^d$ per level
-  when all $d$ axes are merged); level $l$ holds the points with
-  $p < P^{(l)}$ ([Priority](#priority), [Levels and bands](#levels-and-bands), [Sampling](#sampling));
-- derived from these, the number of points per tile at each level, which guides the choice of the
-  tile size and the rates together ([Choosing the tile size and the rates](#choosing-the-tile-size-and-the-rates));
-- the feature column (e.g. the gene), which sorts the feature-major order
+- a regular grid of tiles over the points, given by its origin and its tile size along each axis.
+  Each level of detail has its own grid, with larger tiles at the coarser levels
+  ([Grid and tiles](#grid-and-tiles));
+- a random value $p \in [0, 1)$ per point, and fractions $1 = P^{(0)} > P^{(1)} > \dots$ that define
+  the levels to which the points belong: level $l$ holds the points with $p < P^{(l)}$, a uniform
+  random sample of a fraction $P^{(l)}$ of all the points, and level 0 holds them all
+  ([Priority](#priority), [Levels and bands](#levels-and-bands), [Sampling](#sampling)). The fraction
+  of a level is also called its *rate*: the share of the points it keeps;
+- together, the tile size and the rates set how many points a tile holds at each level, which
+  guides their choice ([Choosing the tile size and the rates](#choosing-the-tile-size-and-the-rates));
+- optionally, a feature column (e.g. the gene), by which the points can also be sorted
   ([Tile-major order and feature-major order](#tile-major-order-and-feature-major-order)).
 
-**Storage format.** It says how the points are written ([Storage format](#storage-format)), in
-Parquet or in Zarr:
-
-- the metadata declares which parts are present: the orders (tile-major and feature-major), the
-  levels, and the grid and sampling of each level; in Parquet, a sidecar JSON file lists the part
-  files of each table;
-- each order is one table, with the levels as bands of rows, with offsets that address rows:
-  `tile_offsets` in the tile-major table (the tile index) and in each feature-major table (the
-  feature index), and the column `__spatialdata_p__`, which stores $p$;
-  the row groups (Parquet) or chunks (Zarr) are a choice of the writer.
+**Storage format.** It says how the points are written, in Parquet or in Zarr
+([Storage format](#storage-format)): the points sorted by tile, and optionally a second copy sorted
+by feature; small arrays of offsets that give the rows of each tile, or of each feature; a column
+that stores $p$; and metadata that describes the grids and the levels.
 
 ### Grid and tiles
 
 A grid is defined for a specific *points element* (the SpatialData term for a 2D/3D points cloud), in the coordinates of its points. The metadata MUST specify the axes of the grid, and the grid MUST have all the spatial axes of the element; it MAY have a single tile along an axis, for instance along $z$ for a thin section of tissue.
 
-Each element has its own grid, chosen for its own data: two elements, for instance the transcripts and
-the cells of a dataset, do not have to share a grid (see [RFC 4](0004-tiled-shapes.md) for the shapes,
-which recommends nested grids when a client loads both tile by tile).
+Each element has its own, independent grid, chosen for its own data, for instance the transcripts and
+the cells of a dataset (see [RFC 4](0004-tiled-shapes.md) for the shapes).
 
 An axis $a$ is one of the spatial axes $x$, $y$ and $z$ (not the channel axis $c$). The grid has, per axis $a$,
 an arbitrary origin $o_a$, which MUST be given (for instance the corner with the minimum coordinates of the bounding box
@@ -110,19 +90,15 @@ contains the points $(x, y)$ that satisfy $x_{\min} \le x < x_{\max}$ and $y_{\m
 
 The grid of every level present, $0, \dots, L$, MUST be given in the metadata (see
 [Metadata](#metadata)); since level 0 is always present, so is its grid. The grids of the coarser
-levels are the writer's choice, with one constraint: the grid of each level $l$ MUST refine the grid
-of level $l + 1$, that is every tile of level $l$ MUST lie inside a single tile of level $l + 1$, so
-that no tile of a finer level overlaps several tiles of a coarser level. The grids SHOULD get coarser
-with the level, but a level MAY keep the grid of the level below, since a grid refines itself: at the
-limit, a single tile for the whole dataset at every level, or the same grid at all the levels, which
-avoids the many small, almost empty tiles of the coarse levels of a rare feature.
+levels are the writer's choice: a reader queries each band on the grid of its own level, and needs no
+relation between the grids of different levels. The grids SHOULD get coarser with the level.
 
 A recommended recipe, the *merge rule*, builds the grid of each coarser level from the grid of the
 previous level: it is merged by a factor of 2 along one or more axes, keeping the tiles as isotropic
-as possible. It satisfies the constraint, since the origin stays the same and each tile size is
-either kept or doubled, and the initial grid then determines the granularity of the spatial index at
-every level. Below are two merging steps that keep the tiles as isotropic as possible: in the first, by merging
-along one axis; in the second, by merging along two axes.
+as possible. The origin stays the same and each tile size is either kept or doubled, so the initial
+grid determines the granularity of the spatial index at every level. Below are two merging steps that
+keep the tiles as isotropic as possible: in the first, by merging along one axis; in the second, by
+merging along two axes.
 
 :::{figure} img/0003-merge-one-axis.svg
 :alt: Two tiles of size 2 × 2 × 1, stacked along z, become one tile of size 2 × 2 × 2.
@@ -187,6 +163,27 @@ level  tile size (z, y, x)  # tiles along axis (z, y, x)  merged
 
 :::
 
+:::{dropdown} Optional: nested grids, and the same grid at several levels
+
+These are suggestions for writers; readers do not rely on them.
+
+A writer MAY choose nested grids, in which the grid of each level $l$ refines the grid of level
+$l + 1$: every tile of level $l$ lies inside a single tile of level $l + 1$, so that no tile of a
+finer level overlaps several tiles of a coarser level. The merge rule gives nested grids.
+
+A level MAY also keep the grid of the level below (a grid refines itself). At the limit, a single tile
+for the whole dataset at every level, or the same grid at all the levels, avoids the many small,
+almost empty tiles of the coarse levels of a rare feature. The tile volume then does not change, so
+the default rates (see [Sampling](#sampling)) would keep the same fraction: the writer chooses the
+rates instead, e.g. $1/2^d$ per level.
+
+A spatial index without a spatial subdivision is a special case of this format, not a separate one: a
+grid with a single tile covering all the points, the same at every level. Each band is then one range
+of rows sorted by $p$, so any first rows of a band are a uniform sample of it, which a reader can load
+progressively.
+
+:::
+
 ### Tiles ordering
 
 At each level, the tiles are indexed by their coordinates along the axes and ordered by a single
@@ -233,23 +230,27 @@ space close in the order. This is not done in this version and is left for futur
 
 ### Priority
 
-Every point $i$ MUST have a uniformly sampled random value $p_i \in [0, 1)$, termed *priority*, adapted
+With a spatial index, every point $i$ MUST have a uniformly sampled random value $p_i \in [0, 1)$, termed *priority*, adapted
 from the continuous level of detail of [van Oosterom et al., 2022](#references) and
 [Schütz et al., 2019](#references). It is drawn once when the points are written and MUST be
-stored with them, as a column (see [Columns](#columns)). Any uniform random generator may be used, and $p$ may
+stored with them, as a column (see [Columns](#columns)). Any uniform random generator may be used, or $p$ may
 be derived from a hash of the point. The priority is fixed: it defines which points are in which
-level, and the order of the rows inside a tile, in both orders of the points. When an element that
+level, and the order of the rows inside a tile. When an element that
 already has $p$ is indexed again (another tile size, the other format, a new feature-major table),
-writers MUST keep its $p$, so that the levels hold the same points.
+writers MUST keep its $p$, so that the levels hold the same points. Without a spatial index, the points need no $p$,
+and the column is not written.
 
-$p$ MUST be of the form $k / 2^{b}$, with $k$ an integer in $[0, 2^{b})$ and $b$ the precision declared
-in the metadata (`p_bits`, see [Columns](#columns)): it is stored as $k$, and comparisons with the
-fractions $P^{(l)}$ are then exact. Writers SHOULD draw $k$ directly as a random integer. Drawing a real
-number and rounding it is a common mistake: for instance, a value $u = 0.99999999$ drawn in $[0, 1)$ in
-double precision becomes exactly 1 when rounded to single precision (float32 has 24 bits of precision,
-so every $u \ge 1 - 2^{-25}$ rounds to 1), and $p = 1$ belongs to no level, since level 0 holds the
-points with $p < P^{(0)} = 1$. In the same way, rounding can move a value across a fraction $P^{(l)}$,
-so that the band of a point computed before and after rounding disagree.
+$p$ MUST be of the form $k / 2^{16}$, with $k$ an integer in $[0, 2^{16})$, stored as $k$, a uint16
+(see [Columns](#columns)). Writers SHOULD draw $k$ directly as a random integer. Why an integer and not
+a float:
+
+- **Size**: 2 bytes per point; float32 takes 4, and $p$ can be the largest column (6.2 GB of 17 GB in
+  a test with float32).
+- **Uniform**: the 65,536 values of $k / 2^{16}$ are evenly spaced. float16 is 16 bits too, but its
+  values are dense near 0 and sparse near 1 (steps of $2^{-11}$), so rounding to it skews the sample.
+- **Exact**: comparisons with the fractions $P^{(l)}$ are exact. A real number drawn and then rounded
+  can change level: $u = 0.99999999$ in float64 becomes exactly 1 in float32, and $p = 1$ is in no
+  level ($p < P^{(0)} = 1$ fails); a value just below a $P^{(l)}$ can round to it, and change band.
 
 ### Levels and bands
 
@@ -261,10 +262,8 @@ $$
 \text{band } l = \{\, i : P^{(l+1)} \le p_i < P^{(l)} \,\} \quad (l < L)
 $$
 
-With $L = 0$ there is a single band, with all the points; bands $1, \dots, L$ MAY be present. The comparisons
-are strict: a point with $p = P^{(l)}$ exactly is not in level $l$. The
-tiles of band $l$ are those of the grid of level $l$. Level $l$ is the union of the bands
-$L, L - 1, \dots, l$, the points with $p < P^{(l)}$; level 0 holds all the points.
+Level $l$ is the union of the bands $L, L - 1, \dots, l$, the points with $p < P^{(l)}$; level 0
+holds all the points. Level 0 is always present; if $L \ge 1$, there are also levels $1, \dots, L$.
 
 :::{figure} img/0003-levels-bands.svg
 :alt: The axis of p from 0 to 1, cut at P(2) and P(1) into three disjoint bands, 2, 1 and 0. Below, level 2 covers band 2; level 1 covers bands 2 and 1; level 0 covers all three bands.
@@ -278,45 +277,48 @@ This is the priority-band (continuous level of detail) organization of
 ### Tile-major order and feature-major order
 
 An *order* is a table with all the points and all their columns, sorted in a given way. The points
-are written in exactly one tile-major order and in zero, one or more feature-major orders, one per
-feature column chosen by the writer and named in the metadata:
+are written in exactly one tile-major order and in at most one feature-major order, for a feature
+column chosen by the writer and named in the metadata:
 
 - tile-major order, which MUST be written: sorted by band (coarsest first, see
   [Levels and bands](#levels-and-bands)), then by tile id on the grid of the band, then by $p$;
-- feature-major order, optional, for a given feature column named in the metadata: sorted by
-  feature, then by band, then by tile id, then by $p$. The feature is a categorical column chosen
-  when writing: for spatial transcriptomics, usually the gene id. A writer MAY choose several feature
-  columns, for instance the gene id and the cell type, each with its own feature-major table; it
-  SHOULD choose at most one, the column used most often to select points, for the best performance
-  at the lowest storage cost.
+- feature-major order, optional: sorted by feature, then by $p$. Since the bands are ranges of $p$,
+  this is also sorted by feature, then by band (coarsest first), then by $p$. The feature is a
+  categorical column chosen when writing, the column used most often to select points: for spatial
+  transcriptomics, usually the gene id. Unlike the tile-major order, the feature-major order has no
+  tiles: inside a feature, the rows are not grouped by tile. This simplification is motivated by
+  benchmarks (see "Considered and not chosen" in [Related work](#related-work)).
 
 Both orders hold exactly the same points at every level; only the order of the rows differs, so a
 client gets the same result from either, at a different cost. Since each order is sorted by band,
 coarsest first (see [Levels and bands](#levels-and-bands)):
 
-- each point is stored once per order: the levels need no extra storage (up to 1.33× in 2-D if each
-  level were a table of its own);
+- each point is stored once per order: the levels need no extra storage;
 - going to a finer level reads only the next band; the points already loaded stay valid;
-- with the rows of each tile sorted by $p$, a client can stop reading at any budget $b$, not only
-  at the $P^{(l)}$ of the levels (see [Reading with a budget](#reading-with-a-budget)).
+- with the rows sorted by $p$ inside each tile (tile-major) or each feature (feature-major), a client
+  can stop reading at any budget $b$, not only at the $P^{(l)}$ of the levels (see
+  [Reading with a budget](#reading-with-a-budget)).
 
 The two orders answer two different questions with a contiguous range of rows:
 
 - Tile-major order: *which points are in this region?* The points of a tile are one row range, whatever
   their gene. A client showing the region reads the tiles in view.
-- Feature-major order: *where are the points of this gene?* The points of a gene are one row range;
-  inside it, the points of each band are one range, and inside a band the points of each tile. A client showing a
-  few genes reads only their points.
+- Feature-major order: *where are the points of this gene?* The points of a gene are one row range,
+  and the points of each of its levels are a prefix of it. A client showing a few genes over a large
+  region reads only their points.
 
-A client looking for the points of a feature uses the feature-major table of that column if there
-is one. Otherwise it falls back to the tile-major table, as for any other column: it reads every
-point of the tiles in view and discards the other features, so the cost grows with all the points
-in view, not with the points of the feature; zoomed out, this can be most of the data. The price of
-the feature-major table is a second table of the points. Per-tile statistics (e.g. which features a tile contains, or how many points of each)
+The feature-major order has no spatial order inside a feature: a client reads the points of the gene
+in the whole dataset, at the level it needs, and discards those outside the view. It pays off when the
+view covers a large part of the dataset, or the genes shown are rare; for a few common genes in a
+small region, the tile-major table is cheaper. Without a feature-major table, a client looking for the
+points of a feature uses the tile-major table, as for any other column: it reads every point of the
+tiles in view and discards the other features, so the cost grows with all the points in view, not with
+the points of the feature; zoomed out, this can be most of the data. The price of the feature-major
+table is a second table of the points. Per-tile statistics (e.g. which features a tile contains, or how many points of each)
 could let a client skip tiles without the feature it shows and improve performance; they are out of scope for this RFC.
 
 :::{figure} img/0003-orders.svg
-:alt: Eight points of genes A and B in two tiles, each with its p. Level 1 is a single tile with the points p < 0.25 (A5, B2, A3), which form band 1; the other five form band 0. Tile-major table: band 1 (A5, B2, A3), then band 0 by tile (tile 0: A1, B8; tile 1: A7, B6, B4). Feature-major table: gene A (band 1: A5, A3; band 0: A1, A7), then gene B (band 1: B2; band 0: B8, B6, B4); a second row of brackets shows the tiles inside each band of each gene (band 1: tile 0 of level 1; band 0: tiles 0 and 1).
+:alt: Eight points of genes A and B in two tiles, each with its p. Level 1 is a single tile with the points p < 0.25 (A5, B2, A3), which form band 1; the other five form band 0. Tile-major table: band 1 (A5, B2, A3), then band 0 by tile (tile 0: A1, B8; tile 1: A7, B6, B4). Feature-major table, sorted by gene, then p: gene A (band 1: A5, A3; band 0: A7, A1), then gene B (band 1: B2; band 0: B6, B4, B8).
 
 The two orders, as bands. Each table holds every point once, in the band of the coarsest level that
 holds it: band 1 is level 1 ($p < 0.25$), and both bands together are level 0.
@@ -340,13 +342,8 @@ A tile of level $l$ then covers $V^{(l)} / V^{(0)}$ tiles of level 0 and keeps t
 their points, so it holds on average as many points as a tile of level 0 in the same region,
 whatever axes were merged. With the merge rule, each level divides the fraction by 2 per merged
 axis: $1 / 2^d$ per level when all $d$ axes are merged (1/4 in 2-D, 1/8 in 3-D), more when only
-some are. A writer MAY choose any other rates, as long as they strictly decrease with $l$. When a
-level keeps the grid of the level below, the tile volume does not change and the default would keep
-the same fraction; the writer then chooses the rates, e.g. $1/2^d$ per level. Dense
+some are. A writer MAY choose any other rates, as long as they strictly decrease with $l$. Dense
 regions stay denser than sparse ones: the sample is density-preserving.
-
-Because $p$ is uniform, keeping the points with $p < P^{(l)}$ keeps each point with probability
-$P^{(l)}$, independently of the others.
 
 The $P^{(l)}$ of every level present, including $P^{(0)} = 1$, MUST be given in the metadata (see
 [Metadata](#metadata)); a
@@ -388,7 +385,7 @@ is not a cap: level 0 holds all the points, and a tile may hold any number of th
 
 The tile size of level 0 SHOULD be chosen for the *typical* tile, not for the densest one: the median
 number of points per non-empty tile of level 0 SHOULD be about the target, between 5,000 and 20,000,
-which usually gives $10^4$ to $10^5$ tiles at level 0. If the typical region has $\rho$ points per unit
+which for 1 billion points would give about $10^5$ tiles at level 0. If the typical region has $\rho$ points per unit
 of area (2-D) or volume (3-D), the tile size along each of the $d$ axes is about
 
 $$
@@ -400,20 +397,18 @@ the median number of points of the non-empty tiles, and adjust. Real data are un
 for the densest tile makes the typical tile far too small. In two 10x Atera datasets (740 million and
 1.2 billion transcripts), tiles sized so that the densest tile holds 10,000 points were 7–9 µm wide, with
 a median of 200–350 points per tile and 0.8 to 1.9 million tiles; tiles of 27–35 µm give a median of
-6,000–9,000 points and 50,000–120,000 tiles. The densest tiles then hold about 100,000 points, which is
-not a problem: the rows of a tile are sorted by $p$, so a client reads only as many of them as its budget
+6,000–9,000 points and 50,000–120,000 tiles. The densest tiles then hold about 100,000 points. They can still
+be loaded, with some performance penalty, and the rows of a tile are sorted by $p$, so a client reads only as many of them as its budget
 allows (see [Reading with a budget](#reading-with-a-budget)), and the storage splits large tiles into
 several row groups or chunks (see [Points as a tall table](#points-as-a-tall-table)).
 
-With the default rates, $n^{(l)} = n^{(0)}$: the tiles then hold about the same number of points at
-every level (see [Sampling](#sampling)). What is stored per tile is a band, a part of its level: band $l$ holds a
-fraction $1 - P^{(l+1)} / P^{(l)}$ of the level-$l$ points of the tile (3/4 in 2-D with all axes
-merged).
-
-The cost of a view stays about the same as the client zooms in and out, plus one cost of the bands:
-to show a small region at full detail, a client also needs the points of the coarser bands in that
-region. These are stored in the larger tiles of the coarser levels, so the client reads those
-larger tiles and discards the points outside the view.
+**Progressive loading.** With the default rates, a tile holds about the same number of points at
+every level, $n^{(l)} = n^{(0)}$ (see [Sampling](#sampling)), so a view costs about the same at every
+zoom. Zooming in, a client reads only the next finer band and keeps the points it already has: band
+$l$ holds just the points of level $l$ that the coarser levels lack, a fraction
+$1 - P^{(l+1)} / P^{(l)}$ of them (3/4 in 2-D with all axes merged). The one extra cost: the coarser
+bands are stored in the larger tiles of their levels, so to show a small region at full detail, the
+client also reads those larger tiles and discards their points outside the view.
 
 :::{figure} img/0003-tile-size.svg
 :alt: Four panels with the same target of 40 points per tile. (a) 4 × 4 tiles on uniform points, densest tile 37 points. (b) 2 × 2 tiles, densest tile 127 points, all tiles above the target. (c) 16 × 16 tiles, densest tile 6 points. (d) 4 × 4 tiles with a hotspot, one tile of 220 points, the others at most 16.
@@ -441,10 +436,9 @@ The figure shows the edge cases:
   a need.
 
 The grid and the rates are the same for all the features, so a rare feature has few points per
-tile, and at the coarser levels few or none: in the feature-major table most of its tiles are empty.
-This is not a problem: an empty tile holds no rows and costs nothing in the feature index, which
-stores only the non-empty tiles of each feature (see [Feature index](#feature-index)), and the rows of a feature are contiguous, sorted by band, so a client showing
-a rare feature reads all its levels, down to level 0, as one contiguous range.
+tile, and at the coarser levels few or none. The feature-major table is easier to work with here:
+the rows of a feature are contiguous, sorted by band, so a client showing a rare feature reads all its
+levels, down to level 0, as one contiguous range, and can stop within a budget (see below).
 
 #### Reading with a budget
 
@@ -452,7 +446,7 @@ Sometimes a client does not have the resources to read all the points of the til
 the right level: for instance with tiles that are too large, as in case (b). Here $p$ comes into
 play. With a *budget* $b \in (0, 1]$, the client reads only the points with $p < b$: since $p$ is
 uniform, a representative sample of a fraction $b$ of the points, and since the rows of each tile
-are sorted by $p$, the first rows of each tile. The budget is not limited to the fractions
+(or each feature, in the feature-major table) are sorted by $p$, the first rows of each tile. The budget is not limited to the fractions
 $P^{(l)}$ of the levels: the client reads the coarsest level with $P^{(l)} \ge b$, the bands
 coarser than $l$ in full and band $l$ up to $p < b$.
 
@@ -484,46 +478,45 @@ The spatial index is optional (see [Overview](#overview)). Without it, an elemen
 ### Points as a tall table
 
 In both formats, each table of points is a tall table: one row per point, one column per attribute.
-The tile index and the feature index address rows (see [Tile index](#tile-index),
-[Feature index](#feature-index)), so how the rows are grouped into row groups (Parquet) or chunks (Zarr)
-does not change the index: a row group or a chunk may hold several small tiles, and a large tile may
-span several. A reader maps a range of rows to the row groups or chunks that overlap it: in Zarr, with
-chunk length $c$, the rows $[\,a, b\,)$ are in the chunks $\lfloor a / c \rfloor, \dots,
-\lfloor (b - 1) / c \rfloor$; in Parquet, through the part files of the table (see
-[Metadata](#metadata)) and the row counts in their footers. A range of rows MAY span several row groups,
-chunks, part files or shards, and readers MUST support it.
+The indexes address rows (see [Tile index](#tile-index), [Feature index](#feature-index)), not row
+groups or chunks. So the writer chooses how to group the rows: a row group or chunk may hold several
+small tiles, and a large tile may span several. A range of rows MAY span several row groups, chunks,
+part files or shards, and readers MUST support it.
 
-The row groups and chunks are a choice of the writer, guided by two costs. Each row group or chunk is
-one unit of reading: a tile smaller than it costs the read of its neighbours, so they should not be much
-larger than the tiles in view. Each row group also adds an entry, per column, to the footer of its
-Parquet file, which a reader parses before it reads any row of that file: tiny row groups make the
-footers large (with one row group of about 10,000 rows per tile, 740 million points give 67,000 row
-groups and footers of about 2.6 MB per part file). Recommendations:
+Two costs guide the choice. A row group or chunk is read whole, so it should not be much larger than
+the tiles in view. And in Parquet, every row group adds to the footer, which is read before any row:
+one row group per tile is too many (740 million points: 67,000 row groups, 2.6 MB of footer per file).
 
-- Parquet writers SHOULD use row groups of about 100,000 to 1,000,000 rows (a few MB compressed), each
-  holding several consecutive tiles, and SHOULD split a larger tile into several row groups. A row group
-  SHOULD start at the start of a tile. In the feature-major table, the same with the rows of one feature
-  in one band.
-- Parquet writers SHOULD start a new part file only at the start of a tile of a band (tile-major table)
-  or of a feature in a band (feature-major table), so that the rows of a tile are in a single file.
-- Zarr writers SHOULD choose a chunk length of the same order as the rows of a typical tile, and SHOULD
-  store the chunks in shards (Zarr sharding codec), e.g. of a few million rows: with chunks of one tile
-  and no shards, a table has one object per chunk and per column (about 74,000 per column for 740
-  million points). Writers MUST NOT write the same shard concurrently from several processes or threads
-  without coordination: a partial write of a shard rewrites the whole shard.
+**Parquet.**
 
-Another option in Zarr is rectilinear chunk grids, an experimental Zarr feature that allows chunks
-of different sizes along an array: each tile would then be one chunk of its own size.
+- Row groups SHOULD hold about 100,000 to 1,000,000 rows (a few MB compressed): several consecutive
+  tiles, or part of a large tile.
+- A row group SHOULD start at the start of a tile; in the feature-major table, at the start of a
+  feature in a band.
+- A new part file SHOULD start only where a row group may start, so that the rows of a tile are in a
+  single file.
+- A reader finds the rows from the part files of the table (see [Metadata](#metadata)) and the row
+  counts in their footers.
 
-A spatial index without a spatial subdivision is a special case of this format, not a separate one:
-a grid with a single tile covering all the points, the same at every level (see
-[Grid and tiles](#grid-and-tiles)). Each band is then one range of rows sorted by $p$, so any first
-rows of a band are a uniform sample of it, which a reader can load progressively.
+**Zarr.**
+
+- The chunk length SHOULD be of the order of the rows of a typical tile.
+- The chunks SHOULD be stored in shards (sharding codec), e.g. of a few million rows. Without shards,
+  a table has one object per chunk and per column (74,000 per column for 740 million points).
+- A reader finds the rows $[\,a, b\,)$ in the chunks $\lfloor a / c \rfloor, \dots,
+  \lfloor (b - 1) / c \rfloor$, with $c$ the chunk length.
 
 ### File layout
 
 The two formats have the same layout; only the tables differ (Parquet files or a Zarr dataframe, see
-[Columns](#columns)):
+[Columns](#columns)). The tree below names parts that the next sections define:
+
+- `zarr.json`: the metadata, a `spatial_index` convention (see [Metadata](#metadata));
+- `spatial/`: the tile-major table, and `tile_offsets/`, the tile index (see [Tile index](#tile-index));
+- `feature/`: the optional feature-major table, and `feature_offsets/`, the feature index (see
+  [Feature index](#feature-index));
+- `spatial_index.parquet.json`, Parquet only: the *Parquet sidecar*, a JSON file that lists the part
+  files of each table and the categories of the feature (see [Metadata](#metadata)).
 
 ```text
 points/<name>/
@@ -539,15 +532,10 @@ points/<name>/
 │   │   ├── …
 │   │   └── column_3/              # gene, enum: convention (codes, enum_values)
 │   └── tile_offsets/              # the tile index of each band: 0, 1, … (Zarr arrays)
-└── feature/                       # optional: one feature-major table per entry of feature_keys
-    └── gene/
-        ├── points.parquet/        # Parquet; or points/ (Zarr)
-        └── tile_offsets/          # the feature index of each band: 0, 1, … (Zarr groups)
+└── feature/                       # optional: the feature-major table, by feature_key
+    ├── points.parquet/            # Parquet; or points/ (Zarr)
+    └── feature_offsets/           # the feature index of each level: 0, 1, … (Zarr arrays)
 ```
-
-In Zarr, the offsets sit next to the dataframe, not inside it: the `df:` convention requires all the
-members of the group to be columns of the same length. The offsets SHOULD be chunked so that a lookup
-reads one small chunk, e.g. 65,536 entries.
 
 ### Metadata
 
@@ -569,8 +557,7 @@ first, each with its grid and its fraction:
   "spatial_index": {
     "version": "0.1.0-draft",
     "axes": ["x", "y", "z"],
-    "feature_keys": ["gene"],
-    "p_bits": 16,
+    "feature_key": "gene",
     "levels": [
       {
         "origin": [0.0, 0.0, 0.0],
@@ -598,10 +585,9 @@ tagged URL. `axes` MUST list all the spatial axes of the element (see [Grid and 
 `levels[l]` gives the grid of level $l$: `origin`, `tile_size` and `grid_shape` (the number of tiles
 $n_a$ along each axis, here a single tile along z). `P` is the fraction $P^{(l)}$ of the level (here 1/4,
 the default in 2-D tiles), the same for both orders: level $l$ holds the points whose value of $p$ is
-below `P`. The `P` of level 0 MUST be 1: level 0 holds all the points. `p_bits` is the precision of $p$
-(see [Columns](#columns)). `feature_keys` lists the feature columns, each with its own feature-major
-table (see [File layout](#file-layout)); it is empty if there is none. The tile-major table is always
-present.
+below `P`. The `P` of level 0 MUST be 1: level 0 holds all the points. `feature_key` names the feature
+column of the feature-major table (see [File layout](#file-layout)); it is absent if there is none.
+The tile-major table is always present.
 
 `parquet` is present only in the Parquet format: the path, relative to the element, of the *Parquet
 sidecar*, a JSON file that holds what exists only because the Parquet tables are split into several
@@ -615,8 +601,8 @@ files:
                 "spatial/points.parquet/part.000020000564.parquet", "…"],
       "first_row": [0, 20000564, "…", 740442119]
     },
-    "feature/gene": {
-      "files": ["feature/gene/points.parquet/part.000000000000.parquet", "…"],
+    "feature": {
+      "files": ["feature/points.parquet/part.000000000000.parquet", "…"],
       "first_row": [0, "…", 740442119],
       "categories": ["ACTA2", "CD3E", "…"]
     }
@@ -631,7 +617,7 @@ files:
 - `first_row[i]` is the first row of `files[i]` in the table, and the last entry is the number of rows
   of the table (`len(first_row) == len(files) + 1`). A reader finds the file that holds a row from it,
   and opens only the footers of the files it reads.
-- `categories` (feature-major tables): the global category list of the feature column, in the order of
+- `categories` (feature-major table): the global category list of the feature column, in the order of
   the codes of the feature index (see [Feature index](#feature-index)). In Zarr the global list is the
   `enum_values` of the feature column, so it needs no sidecar.
 
@@ -652,14 +638,9 @@ kilobytes for most datasets.
   with tens of thousands of features, a full dictionary in every row group dominates the size of the
   table (9.3 GB of 23 GB in a test with 27,000 genes and one row group per tile). The codes inside a row
   group are then local to it; the codes of the feature index refer to the global list of the Parquet
-  sidecar. Writers SHOULD keep the pandas metadata in the schema of the Parquet files, so that readers
-  such as dask read the column as a categorical (the per-row-group dictionaries are unified when
-  reading).
+  sidecar.
 - $p$: in the column `__spatialdata_p__`, a name reserved by SpatialData, the same in every element,
-  stored as an unsigned integer $k$, with $p = k / 2^{b}$ and $b$ = `p_bits` of the metadata: uint16 for
-  $b = 16$ (recommended), uint32 for $b = 24$ or $32$ (see [Priority](#priority)). The levels need
-  $P^{(L)} \ge 2^{4 - b}$, so that the coarsest level still holds a fraction close to $P^{(L)}$: with
-  $b = 16$ and the default rates in 2-D, at most 6 levels besides level 0; more levels need $b = 24$.
+  stored as a uint16 $k$, with $p = k / 2^{16}$ (see [Priority](#priority)).
   Ties between equal values are harmless: levels compare $p$ with $P^{(l)}$, and ties may be in any
   order inside a tile.
 - Any other columns, unchanged. An identifier column of the points (e.g. `transcript_id`) is not needed
@@ -677,16 +658,13 @@ read as one, such as an `enum:` column, per column, all of the same length.
 Within a row group, Parquet stores the values column by column: a row group holds
 the values of the first column, then those of the second, and so on, in the order of the schema.
 The coordinate columns SHOULD come first and next to each other, in the order of `axes`, followed by
-the feature column(s) and `__spatialdata_p__`, then by the other columns. A client reading the coordinates and the feature
-of a tile then reads one contiguous byte range instead of one per column. This is also the column order
-of the Celldega profile ([PR #423](https://github.com/scverse/spatialdata-io/pull/423)), where it makes
-column projection and filtering in the browser more efficient with
-[parquet-wasm](https://github.com/kylebarron/parquet-wasm/pull/811).
+the feature column and `__spatialdata_p__`, then by the other columns. A client reading the coordinates and the feature
+of a tile then reads one contiguous byte range instead of one per column.
 
 In Zarr, each column is an array of its own, all with the same chunk length, so the same chunks of
 each array hold the same rows: a client reads a tile with one request per column and per chunk that
-overlaps the tile, whatever the order of the columns. The coordinate and
-feature columns SHOULD still come first, in the same order as in Parquet.
+overlaps the tile, whatever the order of the columns. For consistency with Parquet, the coordinate
+and feature columns SHOULD come first, in the same order.
 
 :::{figure} img/0003-columns.svg
 :alt: A tall table of three columns x, y, z (blue, red, green) and three tiles of 4, 2 and 3 rows. In Parquet, row group 0 holds tile 0 and row group 1 holds tiles 1 and 2; each row group holds all its x values, then all y, then all z, in one byte range. In Zarr each column is an array of its own, column_0 to column_2, cut into chunks of 4 rows independently of the tiles: chunk 0 is tile 0, chunk 1 holds tile 1 and the start of tile 2, chunk 2 the end of tile 2.
@@ -711,101 +689,86 @@ so tile $k$ holds $n_k = O_{k+1} - O_k$ points. An empty tile has $O_k = O_{k+1}
 offset of the next tile, so that the formula holds for every $k$ and the end of a tile is always the
 start of the next. The rows of the band are $[\, O_0, O_N \,)$: the range of each band follows from its
 tile index. A reader reads these rows from the row groups or chunks that overlap them (see
-[Points as a tall table](#points-as-a-tall-table)). A client with a budget $b$ reads the first rows of
-the tile, until it reaches a row with $p \ge b$.
+[Points as a tall table](#points-as-a-tall-table)). A client that can show only $m$ points of the tile
+reads its first $m$ rows: since the rows are sorted by $p$, they are a uniform sample of the tile.
 
 The offsets are global row numbers of the table, in both formats. Their integer type MAY be the smallest
 that holds the number of rows of the table: int32 below $2^{31}$ rows, int64 otherwise; readers take it
 from the metadata of the Zarr array. The same holds for the arrays of the feature index.
 
+The offsets are Zarr arrays in both formats. In Zarr, they sit next to the dataframe, not inside it:
+the `df:` convention requires all the members of the group to be columns of the same length. The
+offsets SHOULD be chunked so that a lookup reads one small chunk, e.g. 65,536 entries.
+
 ### Feature index
 
-Each feature-major table MUST have its own feature index, per band. Inside a band the rows of the table
-are grouped by feature, then by tile, so the points of feature $g$ in tile $k$ are one range of rows.
-Most features are absent from most tiles, and the index stores only the non-empty tiles of each
-feature, as a CSR (compressed sparse row) structure over the features: a Zarr group
-`tile_offsets/<l>` with three arrays,
+The feature-major table, if present, MUST have a feature index: one Zarr array per level $l$,
+`feature_offsets/<l>`, in rows of the table. Since the rows of a feature are sorted by $p$, the points
+of each of its levels are a prefix of its rows, and the index records where each feature starts and
+where each of its levels ends:
 
 ```text
-tile_offsets/<l>/feature_ptr: [n_features + 1]          # entries of feature g: feature_ptr[g] … feature_ptr[g+1] - 1
-tile_offsets/<l>/tile_ids:    [nnz]                     # the non-empty tiles of each feature, increasing
-tile_offsets/<l>/row_offsets: [nnz + n_features]        # their first row, + the end of the feature in the band
+feature_offsets/0:   [n_features + 1]     # F: the first row of each feature, + the number of rows
+feature_offsets/<l>: [n_features]         # E(l), 1 <= l <= L: the end of level l of each feature
 ```
 
-For feature $g$, with $a$ = `feature_ptr[g]` and $e$ = `feature_ptr[g+1]`, the non-empty tiles are
-`tile_ids[a:e]`, and the $j$-th of them holds the rows
-`[row_offsets[a + g + j], row_offsets[a + g + j + 1])`; the last entry of the feature,
-`row_offsets[e + g]`, is the end of its rows in the band. This extra end entry plays the role of the
-repeated offsets of the tile index: the end of a tile is the start of the next one, and the end of the
-last one is given explicitly, so that every non-empty tile is one range found in one array. A feature
-without points in band $l$ has no entries in `tile_ids` and a single entry in `row_offsets`: the row where
-its range would start. With it, the rows of feature $g$ in band $l$ are always
-`[row_offsets[a + g], row_offsets[e + g])`, and, since the table is sorted by feature then band
-(coarsest first), the rows of feature $g$ at level $l$ (bands $L, \dots, l$) are one range, from the
-start of $g$ in band $L$ to the end of $g$ in band $l$.
-
-:::{figure} img/0003-feature-index.svg
-:alt: Top, a feature-major table of one band with 11 rows: gene A in tiles 0, 2 and 5 (rows 0 to 5), gene B in tile 3 (rows 6 to 9), gene C in tile 1 (row 10). Left, the dense layout, a 3 by 7 matrix with an offset for every gene and every tile; the cells of empty tiles repeat the next offset and are greyed out; for the breast dataset this would be 27,104 by 759,595 entries for band 0. Right, the sparse layout used here: feature_ptr [0, 3, 4, 5], tile_ids [0, 2, 5, 3, 1] and row_offsets [0, 2, 3, 6, 6, 10, 10, 11]. Bottom, the rows of gene A in tile 5 found both ways: rows 3 to 6.
-
-The feature index of one band. Left, for explanation only, a dense matrix with an offset for every
-feature and every tile, the end of each tile being the start of the next. It is not part of the format:
-it does not scale to whole-transcriptome panels (27,104 genes on a grid of 760,000 tiles would be
-$2 \cdot 10^{10}$ entries, about 165 GB, for one band). Right, the format: only the non-empty tiles of
-each feature.
-:::
+The rows of feature $g$ are $[\, F_g,\ F_{g+1} \,)$, all levels, and those of level $l$ are
+$[\, F_g,\ E^{(l)}_g \,)$, the points of $g$ with $p < P^{(l)}$. Band $l$ of feature $g$ is
+$[\, E^{(l+1)}_g,\ E^{(l)}_g \,)$, with $E^{(L+1)}_g = F_g$ and $E^{(0)}_g = F_{g+1}$. As in the tile
+index, a feature without points, or a level without points of a feature, is an empty range: its
+offsets repeat the row where it would start.
 
 The codes $g$ are the positions of the features in the global category list: the `enum_values` of the
 feature column in Zarr, the `categories` of the Parquet sidecar in Parquet. In the example of the orders
 figure (see [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order)),
-with bands 1 and 0 and the 2 tiles of level 0, band 1 has `feature_ptr` [0, 1, 2], `tile_ids` [0, 0] and
-`row_offsets` [0, 2, 4, 5] (gene A: tile 0, rows 0 to 2; gene B: tile 0, rows 4 to 5), and band 0 has
-`feature_ptr` [0, 2, 4], `tile_ids` [0, 1, 0, 1] and `row_offsets` [2, 3, 4, 5, 6, 8] (gene A: rows 2 to 3
-in tile 0 and 3 to 4 in tile 1; gene B: 5 to 6 and 6 to 8). Level 1 of gene A is rows
-$[\,0, 2\,)$ and level 0 rows $[\,0, 4\,)$.
+`feature_offsets/0` is [0, 4, 8] and `feature_offsets/1` is [2, 5]: level 1 of gene A is rows
+$[\,0, 2\,)$, level 0 rows $[\,0, 4\,)$, and band 0 of gene B rows $[\,5, 8\,)$.
 
-The index has about one entry per non-empty pair of feature and tile: in a test with 740 million
-points, 27,104 genes and 760,000 tiles, 0.5 GB for all the bands.
-
-> **TODO(Luca):** Ilan suggests writing both orders by default, configurable; the proposal said
-> "recommended but optional". Pending his answer on the Google Doc comment (transcripts or cell
-> matrix?).
+The index has one entry per feature and per level: 27,104 entries per level for a whole-transcriptome
+panel, whatever the number of tiles.
 
 ### Reading
 
 A client chooses a budget from the number of points in view, counted from the offsets without reading
-any point, then reads the bands from the coarsest one, from the feature-major table if it shows only
-some features and the table exists, otherwise from the tile-major table:
+any point, then reads the bands from the coarsest one. It reads from the feature-major table if it
+shows only some features, the table exists, and it reads fewer rows there; otherwise from the
+tile-major table:
 
 ```python
 n = count_in_view(view, selection)                  # from the offsets, see below
 b = min(1, max_points / n)                          # the budget, see "Reading with a budget"
 l = coarsest level with P(l) >= b
-if selection.features and selection.feature_key in feature_keys:
-    for band in range(L, l - 1, -1):                # feature index of that table
-        for g in selection.features:
-            for k in non_empty_tiles(g, band) ∩ tiles_intersecting(view, level=band):
-                yield prefix(rows_of(g, k, band), p < b)
+rows_tile = sum of O[k + 1] - O[k] over the tiles of the view in bands L, …, l
+rows_feature = sum of E(l)[g] - F[g] over the features shown (E(0)[g] = F[g + 1])
+if selection.features and feature_key and rows_feature < rows_tile:
+    for g in selection.features:                    # feature-major table
+        yield prefix(range(F[g], E(l)[g]), p < b)
 else:                                               # tile-major table
     for band in range(L, l - 1, -1):
         for k in tiles_intersecting(view, level=band):
             yield prefix(range(tile_offsets[band][k], tile_offsets[band][k + 1]), p < b)
-# then: drop the points outside the view (tiles cross its edges), and, from the
-# tile-major table, the points of the features not shown
+# then: drop the points outside the view (tiles cross its edges, and the
+# feature-major table covers the whole dataset), and, from the tile-major
+# table, the points of the features not shown
 ```
 
-`prefix(rows, p < b)`: the rows of a tile are sorted by $p$, so the points with $p < b$ are its first
-rows; a reader finds where they end from the `__spatialdata_p__` column of the tile (e.g. by a binary
-search). `count_in_view` sums $O_{k+1} - O_k$ over the tiles in view, each weighted by the part of the
-tile that lies in the view: the tiles of the coarse bands are larger than the view, and counting them
-whole overestimates the points in view by orders of magnitude when zoomed in.
+`prefix(rows, p < b)`: the rows of a tile, or of a feature, are sorted by $p$, so the points with
+$p < b$ are its first rows; a reader finds where they end from the `__spatialdata_p__` column (e.g. by
+a binary search; in the feature-major table, only inside band $l$, $[\, E^{(l+1)}_g,\ E^{(l)}_g \,)$).
+Thinking of the budget as a number of points, a reader MAY instead read the first
+$\lceil b\, n \rceil$ rows of a range of $n$ rows, without reading $p$: since $p$ is uniform, these
+are on average the same points.
+`count_in_view` sums $O_{k+1} - O_k$ over the tiles in view, each weighted by the part of the tile
+that lies in the view: the tiles of the coarse bands are larger than the view, and counting them whole
+overestimates the points in view by orders of magnitude when zoomed in.
 
 ### Compatibility
 
-- Without `spatial_index` an element is stored as today, and reads as today.
-- An element with `spatial_index` is a new version of the points format (see the versions of SpatialData):
-  it is not readable by older readers, and the tables are under `spatial/` and `feature/`, the same
-  layout in Parquet and in Zarr. A reader that does not use the index can still read the points from the
-  tile-major table: every point once, sorted by band and tile, with the extra column `__spatialdata_p__`.
+An element with `spatial_index` is a new version of the points format (see the versions of
+SpatialData), which older readers cannot read. A reader that does not use the index can keep ignoring
+it: it only needs to parse the new metadata and to find the points at their new location, the
+tile-major table under `spatial/` (in Parquet, the part files listed in the Parquet sidecar). That
+table holds every point once, sorted by band and tile, with the extra column `__spatialdata_p__`.
 
 ### Summary
 
@@ -820,28 +783,30 @@ a spatial index.
 | | origin $o_a$ and tile size $s_a$ of level 0, per axis (a single tile along an axis allowed) | MUST | [Grid and tiles](#grid-and-tiles) |
 | | bands $0, \dots, L$ ($L \ge 0$): band 0 always, bands $1, \dots, L$; level $l$ = bands $L, \dots, l$ | MAY | [Levels and bands](#levels-and-bands) |
 | | grid of every level present, $0, \dots, L$ | MUST | [Grid and tiles](#grid-and-tiles) |
-| | grid of each level refines the grid of the next coarser level (recommended recipe: the merge rule) | MUST | [Grid and tiles](#grid-and-tiles) |
-| | grids get coarser with the level (a level may keep the grid of the level below) | SHOULD | [Grid and tiles](#grid-and-tiles) |
+| | grids get coarser with the level (recommended recipe: the merge rule) | SHOULD | [Grid and tiles](#grid-and-tiles) |
+| | nested grids (each level refines the next coarser one); a level keeping the grid of the level below | MAY | [Grid and tiles](#grid-and-tiles) |
 | | tile order: C order of the tile ids | MUST | [Tiles ordering](#tiles-ordering) |
-| | random value $p = k / 2^b$ per point, kept when the element is indexed again | MUST | [Priority](#priority) |
+| | random value $p = k / 2^{16}$ per point, kept when the element is indexed again | MUST, only with a spatial index | [Priority](#priority) |
 | | fraction $P^{(l)}$ of every level present ($P^{(0)} = 1$), a fixed rate (default: ratio of the tile volumes of level 0 and level $l$; any strictly decreasing rates allowed) | MUST | [Sampling](#sampling) |
 | | tile size for the typical tile (median of level 0 about 5,000 to 20,000 points) | SHOULD | [Choosing the tile size and the rates](#choosing-the-tile-size-and-the-rates) |
-| | feature column(s) | MAY; at most one SHOULD | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
-| Storage format | metadata: `spatial_index` convention in `zarr.json`, with its `version`, `axes`, `p_bits` and `levels` | MUST | [Metadata](#metadata) |
+| | feature column, at most one | MAY | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
+| Storage format | metadata: `spatial_index` convention in `zarr.json`, with its `version`, `axes` and `levels` | MUST | [Metadata](#metadata) |
 | | Parquet (default) or Zarr (experimental), same layout | MUST, one of them | [File layout](#file-layout) |
 | | Parquet sidecar: part files in order, their first rows, global categories | MUST, in Parquet | [Metadata](#metadata) |
-| | column `__spatialdata_p__`, unsigned integer codes | MUST | [Columns](#columns) |
+| | column `__spatialdata_p__`, uint16 codes | MUST, only with a spatial index | [Columns](#columns) |
 | | tile-major table, levels as bands | MUST | [Levels and bands](#levels-and-bands) |
 | | tile index: `tile_offsets` of every band (int32 or int64) | MUST | [Tile index](#tile-index) |
 | | row groups of 100,000 to 1,000,000 rows, starting at tiles; part files starting at tiles (Parquet); chunks of about a tile, in shards (Zarr) | SHOULD | [Points as a tall table](#points-as-a-tall-table) |
 | | per-row-group dictionaries with only the categories present (Parquet) | SHOULD | [Columns](#columns) |
-| | feature-major table, one per feature column | MUST, for each feature column | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
-| | feature index: sparse (CSR) `tile_offsets` per band | MUST, with a feature-major table | [Feature index](#feature-index) |
-| | offsets chunked for small reads (e.g. 65,536 entries) | SHOULD | [File layout](#file-layout) |
+| | feature-major table, for the feature column | MUST, with a feature column | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
+| | feature index: `feature_offsets` per level | MUST, with a feature-major table | [Feature index](#feature-index) |
+| | offsets chunked for small reads (e.g. 65,536 entries) | SHOULD | [Tile index](#tile-index) |
 | | coordinate and feature columns first | SHOULD | [Order of the columns](#order-of-the-columns) |
 | | identifier column of the points | MAY be dropped | [Columns](#columns) |
 
 ## Related work
+
+:::{dropdown} Related formats
 
 | Format | Grid | Index | Levels | Second order |
 | :- | :- | :- | :- | :- |
@@ -853,7 +818,11 @@ a spatial index.
 | zarr-vectors ([docs](https://zarr-vectors-py.readthedocs.io/)) | chunks + bins | row ranges per bin (fragments) | centroid pyramid | one attribute as chunk key |
 | cLoD ([van Oosterom et al., 2022](#references)) | Morton key over (x, y, cLoD) | B+-tree (database) | continuous, random per point, each point once | none |
 
-Considered and not chosen:
+:::
+
+:::{dropdown} Considered and not chosen
+
+**Grid and levels**
 
 - Image-pixel grid: SpatialData has no pixel space, and points can exist without an image.
 - The [zarr-conventions `multiscales`](https://github.com/zarr-conventions/multiscales) convention
@@ -861,23 +830,49 @@ Considered and not chosen:
   per-level transformations would be the same for every grid: the scale is not used, and its
   translation is the `origin` of each level, which is more explicit and fits the scope of this
   specification.
-- Zarr, a sparse tensor in which each entry is a point: it comes with other compromises and is left
-  for possible future exploration.
+- One table per level, each holding again the points of the coarser levels (Neuroglancer stores each
+  point once; merfisheyes and spatiato repeat them): no bands to combine, but up to 1.33× the points
+  in 2-D, and switching to a finer level reads the points already shown again.
+
+**Sampling and $p$**
+
+- $p$ computed from a hash of the point id when reading, instead of stored: reproducible without
+  storing $p$, but ties the levels to the id and to the hash function; storing $p$ is simpler and
+  costs 2 bytes per point. A writer may still derive the stored $p$ from a hash (see
+  [Priority](#priority)).
+- A precision of $p$ declared in the metadata (16, 24 or 32 bits): 16 bits allow 6 levels besides
+  level 0 in 2-D, enough for both datasets tested.
+- A fraction per feature in the feature-major order (each feature sampled on its own): shows rare
+  features at coarse levels, but distorts relative abundance when several features are shown
+  together and needs a correction in the client. With one $p$, a client shows a rare feature
+  completely by reading its finer levels from the feature-major table (see
+  [Choosing the tile size and the rates](#choosing-the-tile-size-and-the-rates)).
+
+**Feature-major order**
+
+- A feature index per feature and per tile, so that the feature-major table also selects a region
+  (the table sorted by feature, band, tile, then $p$). Dense, one offset per feature and per tile, it
+  grows with features × tiles: about $2 \cdot 10^{10}$ entries (165 GB) for one band of a
+  whole-transcriptome dataset. Sparse (CSR, only the non-empty tiles of each feature), it was 355 MB
+  on a 10x Atera kidney dataset, against 268 kB for the whole tile index. It helps only for a few
+  common features in a small region, where the tile-major table is already about as fast; for one
+  feature over the whole dataset, the main use of the feature-major table, it gains nothing.
+- Several feature-major tables, one per feature column (e.g. gene and cell type): each one is a full
+  copy of the points, and no use case needed a second one.
+
+**Offsets and Parquet metadata**
+
 - Row groups by formula only, with one row group per tile, empty tiles included, as in Celldega: the
   row counts in the Parquet footers are then the tile offsets, and no offsets need to be stored.
   But it ties the index to Parquet, each row group adds to the footer, which is read whole on every
-  open, and does not scale to grids of $10^5$–$10^6$ tiles per band or to the feature-major table
-  (one row group per feature, band and tile); a large tile cannot be split either.
+  open, and does not scale to grids of $10^5$–$10^6$ tiles per band; a large tile cannot be split
+  either.
 - The offsets of the Parquet format in the Parquet key-value metadata: they would be strings
   (e.g. base64) in the footer, read and decoded whole on every open, without random access, one
   footer per file of a multi-file dataset.
 - The offsets of the Parquet format in a sidecar Parquet table: possible, with random access through
   the page index, but coarser and less uniformly supported by readers than Zarr chunks, and a
   second index format next to the Zarr one.
-- Tile-relative float32 or uint16 coordinates: can come later as a codec without changing the type.
-- A dense feature index, one offset per feature and per tile (`int64[n_features, N_tiles + 1]` per
-  band): simple, but it grows with features × tiles, about $2 \cdot 10^{10}$ entries (165 GB) for one
-  band of a whole-transcriptome dataset; see the figure of [Feature index](#feature-index).
 - Offsets as pairs (part file, row inside the file) instead of global row numbers: they would make the
   part files independent of each other, but take 50% more space, differ between Parquet and Zarr, and
   make counts and ranges that cross files harder to compute; the Parquet sidecar gives the same
@@ -887,9 +882,21 @@ Considered and not chosen:
 - The tile-major Parquet table at the root of the element (`points.parquet/`), where readers of
   points without an index look: backward compatible, but a different layout for each format; with a
   new format version the two formats share one layout.
+
+**Columns and Zarr layout**
+
+- Tile-relative float32 or uint16 coordinates: can come later as a codec without changing the type.
+- Zarr, a sparse tensor in which each entry is a point: it comes with other compromises and is left
+  for possible future exploration.
 - Zarr, one 2-D array with the columns first, chunked by tile: a chunk would hold the columns of a
   tile column by column, as a Parquet row group, in one request. But a Zarr array has a single data
   type, and such an array is not a dataframe; the `df:` convention is used instead.
+- Rectilinear chunk grids, an experimental Zarr feature that allows chunks of different lengths
+  along an array: each tile could then be one chunk of its own size. A possible future extension, once
+  the feature is stable and supported by readers.
+
+**Other formats**
+
 - zarr-vectors (v0.9, under active development) for points. Its model groups the points of a chunk
   into bins and indexes each bin by a row range, close to the tile index here, and supports 3-D and
   per-axis chunk sizes. What it lacks for this use case:
@@ -905,18 +912,8 @@ Considered and not chosen:
   - a Zarr convention: its metadata is a set of top-level attributes with its own version. This
     specification is meant to be a self-contained Zarr convention, usable on its own or next to other
     conventions (see [Storage format](#storage-format)).
-- One table per level, each holding again the points of the coarser levels (Neuroglancer stores each
-  point once; merfisheyes and spatiato repeat them): no bands to combine, but up to 1.33× the points
-  in 2-D, and switching to a finer level reads the points already shown again.
-- $p$ computed from a hash of the point id when reading, instead of stored: reproducible without
-  storing $p$, but ties the levels to the id and to the hash function; storing $p$ is simpler and
-  costs 4 bytes per point. A writer may still derive the stored $p$ from a hash (see
-  [Priority](#priority)).
-- A fraction per feature in the feature-major order (each feature sampled on its own): shows rare
-  features at coarse levels, but distorts relative abundance when several features are shown
-  together and needs a correction in the client. With one $p$, a client shows a rare feature
-  completely by reading its finer levels from the feature-major table (see
-  [Choosing the tile size and the rates](#choosing-the-tile-size-and-the-rates)).
+
+:::
 
 ## Implementation
 
@@ -924,14 +921,15 @@ An experimental implementation of this draft (both formats, reading and writing,
 reader that loads the points in view) was tested on two 10x Atera datasets of 0.7 and 1.2 billion
 transcripts; the numbers quoted in this RFC come from it.
 
-> **TODO:** spatialdata (read/write), spatialdata-io (Celldega PR #423), tissue-map-tools (sampling),
-> a viewer (Celldega, Vitessce, TissUUmaps, merfisheyes, spatiato).
+Implementations and prototype implementations, in libraries (e.g. spatialdata, spatialdata-io) or in
+viewers (e.g. Celldega, Vitessce, TissUUmaps, merfisheyes, spatiato), are welcome: please add links to
+them here as they become available.
 
 ## Discussion
 
 - [Original proposal by Celldega](https://github.com/scverse/spatialdata/discussions/1251), September 2026.
 - [Options and proposal (Google Doc)](https://docs.google.com/document/d/1-lX85Qzm88qIprGJIW_IjUoi8LrCTZC8XXF22RZjqDk/edit)
-- Open: the TODO notes above; where CSR/CSC belongs (separate spec, Ilan).
+- [Spatial tiling of vector data compatible with Celldega (Zulip)](https://scverse.zulipchat.com/#narrow/channel/443514-spatialdata-dev/topic/Spatial.20Tiling.20of.20vector.20data.20compatible.20with.20Celldega/with/643794019)
 
 ## References
 
