@@ -41,15 +41,18 @@ instead of its tag (for example the output of `tools/write_history.py --out` on 
 
 ## Releasing a version
 
-1. Tag the release commit of `storage-format` as `storage-format-<version>` (and of `data-model` as
-   `data-model-<version>`, if the data model changes).
-2. In `versions.toml` on this branch, build the version from its tag, above the previous release,
-   and move `preferred` to it. Never change the directory of a published version: it is part of
-   every permalink. A patch release (`storage-format-0.4.1`) needs no change here: the entry of its
-   version builds from the tag `storage-format-0.4`, which stands for its newest patch release. Run
-   the Site workflow afterwards (`gh workflow run site.yaml --ref site`) if no push has rebuilt
-   the site since the tag was pushed.
-3. A later correction to a released version goes into `maintenance/storage-format-<version>` (or
+1. On `storage-format` (or `data-model`), a pull request renames the section *Unreleased* of
+   `storage-format-changelog.md` (`data-model-changelog.md`) to `## <version> (<date>)` and adds an
+   empty *Unreleased* above it.
+2. Tag its merge commit `storage-format-<version>` (`data-model-<version>`) and push the tag. That
+   rebuilds the site and creates the GitHub release, with the section of the changelog as notes
+   (the branch's `release.yaml`).
+3. A new version (not a patch release): in `versions.toml` on this branch, build it from its tag,
+   above the previous release, and move `preferred` to it. Never change the directory of a
+   published version: it is part of every permalink. A patch release (`storage-format-0.4.1`)
+   needs no change here: the entry of its version builds from the tag `storage-format-0.4`, which
+   stands for its newest patch release.
+4. A later correction to a released version goes into `maintenance/storage-format-<version>` (or
    `maintenance/data-model-<version>`) by pull request, after the branch has taken the release tag
    (a pull request that merges it); the version is then built from that branch.
 

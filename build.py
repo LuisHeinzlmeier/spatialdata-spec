@@ -91,6 +91,21 @@ def overlay(content, dest):
         tar.extractall(dest, members=members, filter="data")
 
 
+def copy_changelogs(changelogs, docs):
+    """Copy the changelog of each part ({file: {"ref": ...} or {"source": ...}}) into docs: every
+    build shows the changelogs of the development version, which also list the later releases. A
+    branch without one (yet) is skipped."""
+    for name, origin in changelogs.items():
+        if origin.get("source"):
+            path = Path(origin["source"]) / name
+            if path.is_file():
+                shutil.copy(path, docs / name)
+            continue
+        shown = git("show", f"{resolve(origin['ref'])}:{name}", check=False)
+        if shown.returncode == 0:
+            (docs / name).write_text(shown.stdout, encoding="utf-8", newline="\n")
+
+
 def provenance(content, tag):
     """The commit the text of a build comes from ({"ref": ...} or {"source": ...}), its date, and
     the release tag of its version if that exists: the footer of each specification page links
@@ -177,6 +192,7 @@ def build(version, listed, out, tmp, site_url, strict, preview_pr, preview_of):
             overlay(version["data_model_from"], src)
         # main and its tags hold the pages at the top level; older branches in docs/
         docs = src / "docs" if (src / "docs" / "index.md").exists() else src
+        copy_changelogs(version.get("changelogs", {}), docs)
         shutil.copytree(WEB, docs, dirs_exist_ok=True)  # website code wins over anything in the content
         if version.get("latest"):
             shutil.copytree(PAGES, docs, dirs_exist_ok=True)
@@ -495,6 +511,16 @@ def main():
         rfcs = {"source": args.rfcs_source} if args.rfcs_source else listing["rfcs"]
         latest = {"ref": preferred["ref"], "source": preferred.get("source"), "latest": True, "rfcs_from": rfcs}
         versions = [latest, *data_models(versions), *versions]
+    # the changelogs of the development version, for every build; a preview shows its own
+    changelogs = {
+        "data-model-changelog.md": {"source": args.data_model_source}
+        if args.data_model_source
+        else {"ref": "data-model"},
+        "storage-format-changelog.md": {"ref": "storage-format"},
+    }
+    for version in versions:
+        own = version.get("path") == "preview" or version.get("draft")
+        version["changelogs"] = {k: v for k, v in changelogs.items() if not (own and k.startswith("storage-format"))}
     # the release tag of each storage format version, by the branch or tag its text comes from
     release_tags = {v["ref"]: v["tag"] for v in listing["version"]}
     dev_models = {v["data_model"] for v in listing["version"] if v.get("draft")}

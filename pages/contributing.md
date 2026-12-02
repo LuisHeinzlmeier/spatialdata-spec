@@ -109,7 +109,9 @@ moved.
 
 The branches hold the **development version**: changes are pull requests against them, merged once
 accepted, and the website shows the result as `dev`, next to the released versions, until a release
-collects them. A change that touches both parts is two pull requests, one against each branch, that
+collects them. Each pull request that changes the text adds a line under *Unreleased* to the
+changelog of its part (`data-model-changelog.md`, `storage-format-changelog.md`), which every
+version of the website shows. A change that touches both parts is two pull requests, one against each branch, that
 link to each other. A change that needs a new version also gives the draft's container format
 version a `-dev` suffix and lists the change in {ref}`storage-next`.
 
@@ -140,10 +142,13 @@ implementation, with regenerated example stores, and no accepted RFC is left wit
 
 1. its container format version loses the `-dev` suffix;
 2. {doc}`storage-format-versions` (and {doc}`data-model-versions`, if the data model changes) list
-   it as current, and the previous version as deprecated;
+   it as current, and the previous version as deprecated, and the section *Unreleased* of the
+   changelog becomes the section of the version;
 3. the commit is tagged `storage-format-<version>` (and `data-model-<version>` on `data-model`, for
-   a new data model version), and [`versions.toml`](https://github.com/scverse/spatialdata-spec/blob/site/versions.toml) on the branch `site` lists it, built from the
-   branch, which publishes it on the website.
+   a new data model version), and [`versions.toml`](https://github.com/scverse/spatialdata-spec/blob/site/versions.toml) on the branch `site` lists it, built from
+   its tag, which publishes it on the website; pushing the tag also creates the GitHub release, with
+   the section of the changelog as notes. A patch release needs only the changelog section and the
+   tag.
 
 The normative content of a released version is not changed afterwards; corrections are made as
 described above. Implementations adopt the version in their own releases; the

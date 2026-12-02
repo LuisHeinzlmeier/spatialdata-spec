@@ -253,12 +253,14 @@ _build = static_nav.Build(spec_versions, site_url, spec_data_model, spec_storage
 
 def _edit_button(context, pagename):
     """The theme's "Suggest edit" leads to the page on the branch of the content. Pages of the data
-    model are edited on its own branch, pages of the site itself (branch site) and of a tag not at
-    all."""
+    model are edited on its own branch, the changelogs on the branch of the development version,
+    pages of the site itself (branch site) and of a tag not at all."""
     if pagename in DATA_MODEL_PAGES and spec_data_model_ref:
         ref = spec_data_model_ref
     elif pagename in SPEC_PAGES:
         ref = spec_ref
+    elif pagename in CHANGELOGS:  # always the development version's
+        ref = CHANGELOGS[pagename]
     else:
         ref = None
     edit = f"/edit/{spec_ref}/"
@@ -324,56 +326,77 @@ def _sources(pagename):
                 "since": source.get("since"),
                 "since_version": source["since"].rsplit("-", 1)[1] if source.get("since") else None,
                 "since_url": f"{repository_url}/compare/{source['since']}...{commit}" if source.get("since") else None,
-                **_patch_changes(part, tag),
+                **_release_notes(part, tag),
             }
         )
     return sources
 
 
-def _patch_changes(part, tag):
-    """For a patch release (data-model-1.0.1): the version it follows (1.0.0, or 1.0.1 for 1.0.2) and
-    its section "Changes in 1.0.1" in the version history of its part."""
+# the changelog of each part: every build shows the one of the development version (build.py)
+CHANGELOGS = {"data-model-changelog": "data-model", "storage-format-changelog": "storage-format"}
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_RELEASE = re.compile(r"^## (\S+)(.*)$", re.M)  # "## 1.0.1 (2026-12-02)", "## Unreleased"
+
+
+def _anchor(part, version):
+    """The id of the section of a version in the changelog of a part: data-model-changelog-1-0-1."""
+    return nodes.make_id(f"{part}-changelog-{version}")
+
+
+def _released(part):
+    """The versions in the changelog of a part, newest first, without "Unreleased"."""
+    path = os.path.join(_HERE, f"{part}-changelog.md")
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [m[1] for m in _RELEASE.finditer(f.read()) if m[1] != "Unreleased"]
+
+
+def _release_notes(part, tag):
+    """The link to the section of a released version (data-model-1.0.1) in the changelog of its part."""
     version = tag.rsplit("-", 1)[1] if tag else ""
-    if version.count(".") != 2:  # not a patch release: 1.0 = 1.0.0
+    name = "data-model" if part == "data_model" else "storage-format"
+    if version not in _released(name):
         return {}
-    history = "data-model-versions" if part == "data_model" else "storage-format-versions"
-    return {
-        "previous": _previous(version),
-        "changes_url": f"{site_url}{history}.html#changes-in-{version.replace('.', '-')}",
-    }
+    return {"notes_url": f"{site_url}{name}-changelog.html#{_anchor(name, version)}"}
 
 
-def _previous(version):
-    """The version a patch release follows: 1.0.0 for 1.0.1 (its tag: data-model-1.0), 1.0.1 for 1.0.2."""
-    major_minor, patch = version.rsplit(".", 1)
-    return f"{major_minor}.{int(patch) - 1}" if int(patch) > 1 else f"{major_minor}.0"
-
-
-_PATCH_CHANGES = re.compile(r"^### Changes in ((\d+\.\d+)\.(\d+))$", re.M)
-_HISTORIES = {"data-model-versions": "data-model", "storage-format-versions": "storage-format"}
+def _add_toc_entry(app, docname, source):
+    """The changelog in the navigation, below the version history, also for a version released before
+    it existed: its text lists only the version history."""
+    changelog = f"{docname}-changelog"
+    if changelog in CHANGELOGS and os.path.isfile(os.path.join(app.srcdir, f"{changelog}.md")):
+        entry = f"Version history <{docname}-versions>\n"
+        if f"<{changelog}>" not in source[0]:
+            source[0] = source[0].replace(entry, f"{entry}Changelog <{changelog}>\n", 1)
 
 
 def _add_diffs(app, docname, source):
-    """Under each "Changes in 1.0.1" of a version history: a link to the diff of the text since the
-    version it follows (data-model-1.0...data-model-1.0.1)."""
-    part = _HISTORIES.get(docname)
+    """In a changelog: an id for the section of each version (data-model-changelog-1-0-1, for the
+    "release notes" of the status line) and, under its heading, a link to the diff of the text since
+    the version below it (data-model-1.0...data-model-1.0.1; for Unreleased, up to the branch)."""
+    part = CHANGELOGS.get(docname)
     if part is None:
         return
+    versions = [m[1] for m in _RELEASE.finditer(source[0])]
 
-    def diff(m):
-        version, major_minor, patch = m.groups()
-        previous = _previous(version)
-        before = f"{part}-{major_minor}" if int(patch) == 1 else f"{part}-{previous}"
-        url = f"{repository_url}/compare/{before}...{part}-{version}"
-        return f'{m.group(0)}\n\n[Full diff since {previous}]({url} "{before}...{part}-{version}").'
+    def section(m):
+        version = m[1]
+        older = versions[versions.index(version) + 1 :]
+        label = f"({part}-changelog-{version.lower()})=\n"
+        if not older:
+            return label + m[0]
+        head = part if version == "Unreleased" else f"{part}-{version}"
+        url = f"{repository_url}/compare/{part}-{older[0]}...{head}"
+        return f'{label}{m[0]}\n\n[Full diff since {older[0]}]({url} "{part}-{older[0]}...{head}").'
 
-    source[0] = _PATCH_CHANGES.sub(diff, source[0])
+    source[0] = _RELEASE.sub(section, source[0])
 
 
 def _status(s):
     """One part of the status line: "Storage format 0.4.1 (corrected 16 Nov 2026, release notes)": the
-    date links the changes since the release, "release notes" the section of a patch release in the
-    version history; the commits and tags are in the footer (spec-source.html)."""
+    date links the changes since the release, "release notes" the section of the version in the
+    changelog of its part; the commits and tags are in the footer (spec-source.html)."""
     date = datetime.strptime(s["date"], "%Y-%m-%d")
     day = f"{date.day} {date:%b %Y}"
     if s["released"]:
@@ -388,8 +411,8 @@ def _status(s):
         notes.append("with local changes")
     if s.get("since"):
         notes.append(f'[changes since {s["since_version"]}]({s["since_url"]} "Changes since the last release")')
-    elif s.get("previous"):
-        notes.append(f'[release notes]({s["changes_url"]} "Changes in {s["version"]} since {s["previous"]}")')
+    elif s.get("notes_url"):
+        notes.append(f'[release notes]({s["notes_url"]} "Changes in {s["version"]}")')
     return f"{s['name']} {s['version']}".strip() + f" ({', '.join(notes)})"
 
 
@@ -427,6 +450,7 @@ def _page_context(app, pagename, templatename, context, doctree):
 
 
 def setup(app):
+    app.connect("source-read", _add_toc_entry)
     app.connect("source-read", _add_diffs)
     app.connect("source-read", _add_status, priority=600)  # after spec_authors: above its byline
     # after the post-transforms, which is where MyST adds the footnotes
