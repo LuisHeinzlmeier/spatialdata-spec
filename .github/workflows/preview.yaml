@@ -10,6 +10,7 @@ name: Preview
 on:
   push:
     branches: [data-model]
+    tags: ["data-model-*"] # a release: rebuild the site, which builds each version from its newest patch tag
   pull_request:
     # review/**: review pull requests, whose diff is the whole text (base: a commit before it)
     branches: [data-model, "review/**"]
