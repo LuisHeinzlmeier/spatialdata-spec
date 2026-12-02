@@ -3,8 +3,8 @@
 Each **storage format version** is one row of the {ref}`compatibility-matrix`: the container
 format, the element versions and the Zarr and OME-Zarr versions that a `spatialdata` release
 writes. Each storage format version encodes one version of the **abstract data model**
-({doc}`data model versions <data-model-versions>`); a change to the data model always comes with a
-new storage format version.
+({doc}`data model versions <data-model-versions>`); a change to the data model other than a patch
+release always comes with a new storage format version.
 
 Within a store, the storage format is identified by its **container format** version, which a store
 records in its root attributes as `spatialdata_attrs.version`, for example `"0.2"` (from `spatialdata`
@@ -14,6 +14,13 @@ fixes which element versions can appear. Each element also records its own versi
 only when its stored bytes change. Since container 0.2, the container version changes whenever an
 element version does, so it is the single version string of a store; within container 0.1, element
 versions changed on their own (see the {ref}`compatibility-matrix`).
+
+A **patch version** of the storage format (0.4.1) collects corrections and added or changed
+recommendations: it keeps the container and element versions of the version it patches
+(0.4 = 0.4.0), and the same stores are valid. A storage format version encodes a data model
+version without its patch number (0.4.1 encodes data model 1.0); each part has its own patch
+releases. Corrections can also be made to a released version without a new version; the
+next patch version then includes them.
 
 Several version numbers are involved. A store records the container format, element and NGFF
 versions (and optionally the writing software's version), but not the storage format or data
@@ -52,10 +59,21 @@ Candidate changes for storage format 0.5 (container format 0.3); none is agreed 
 | Storage format | Data model | Container format (`spatialdata_attrs.version`) | Status |
 |----------------|------------|---------------------------------------------------|--------|
 | 0.5 | 1.0 (provisional) | `"0.3"` | upcoming: no accepted changes yet; its data model version depends on the RFCs it adopts; see {ref}`storage-next` |
-| **0.4** | **1.0** | `"0.2"` | current; written by `spatialdata` ≥ 0.6 by default |
+| **0.4** | **1.0** | `"0.2"` | current; written by `spatialdata` ≥ 0.6 by default; patch releases: **0.4.1** ([text as released](https://github.com/scverse/spatialdata-spec/blob/storage-format-0.4.1/storage-format.md)), 0.4.0 ([text as released](https://github.com/scverse/spatialdata-spec/blob/storage-format-0.4/storage-format.md)) |
 | 0.3 | 1.0 | `"0.1"` | deprecated; written by `spatialdata` 0.4.0 – 0.5.x, and by ≥ 0.6 on request |
 | 0.2 | 1.0 | `"0.1"`, or absent | deprecated; written by `spatialdata` 0.2.2 – 0.3.x |
 | 0.1 | 1.0 | absent, read as `"0.1"` | deprecated; written by `spatialdata` < 0.2.2 |
+
+### Changes in 0.4.1
+
+Released together with data model 1.0.1 ({doc}`changes <data-model-versions>`).
+
+- Labels: writers should not write boolean labels; the recommendation on how lower resolution levels
+  are computed moves to the data model; the divergences from NGFF are documented
+  ([#89](https://github.com/scverse/spatialdata-spec/pull/89)).
+- Labels: writers should use the smallest integer type that holds all values; implementation note
+  on the 2<sup>53</sup> limit and on negative values
+  ([#101](https://github.com/scverse/spatialdata-spec/pull/101)).
 
 (compatibility-matrix)=
 ## Compatibility matrix
