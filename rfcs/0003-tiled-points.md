@@ -743,7 +743,7 @@ shows only some features, the table exists, and it reads fewer rows there; other
 tile-major table:
 
 ```python
-n = count_in_view(view, selection)                  # from the offsets, see below
+n = count_in_view(view)                             # from the offsets, see below
 b = min(1, max_points / n)                          # the budget, see "Reading with a budget"
 l = coarsest level with P(l) >= b
 rows_tile = sum of O[k + 1] - O[k] over the tiles of the view in bands L, …, l
@@ -766,7 +766,7 @@ a binary search; in the feature-major table, only inside band $l$, $[\, E^{(l+1)
 Thinking of the budget as a number of points, a reader MAY instead read the first
 $\lceil b\, n \rceil$ rows of a range of $n$ rows, without reading $p$: since $p$ is uniform, these
 are on average the same points.
-`count_in_view` sums $O_{k+1} - O_k$ over the tiles in view, each weighted by the part of the tile
+`count_in_view` sums $O_{k+1} - O_k$ over the tiles in view (the points of all the features), each weighted by the part of the tile
 that lies in the view: the tiles of the coarse bands are larger than the view, and counting them whole
 overestimates the points in view by orders of magnitude when zoomed in.
 
