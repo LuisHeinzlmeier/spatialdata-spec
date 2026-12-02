@@ -366,7 +366,7 @@ level 2, a tile of level 2 covers 16 tiles of level 0 and keeps 1 point in 16.
 :::
 
 A client MAY support only level 0 and ignore the sampled levels, and show zoomed-out views with
-other strategies, such as aggregation (see [RFC 4](0004-tiled-shapes.md#levels)).
+other strategies, such as aggregation (see [RFC 4](0004-tiled-shapes.md#limitations-and-possible-extensions)).
 
 ### Choosing the tile size and the rates
 
@@ -462,6 +462,11 @@ The two formats have the same layout and the same metadata; they differ only in 
 stored (Parquet files or a Zarr dataframe), and Parquet adds one file of its own, the Parquet sidecar (see
 [Metadata](#metadata)). The offsets are Zarr arrays in both formats.
 
+An element is stored in one format only, Parquet or Zarr: all its tables (the tile-major table and,
+if present, the feature-major table) MUST use the same format, and a reader never needs to look for the
+other. The `version` of the metadata says which, with a suffix: `+parquet` or `+zarr` (see
+[Metadata](#metadata)).
+
 The format is self-contained: compatible with the way OME-NGFF stores coordinate systems, but usable
 on its own, even outside an OME-Zarr store, because its metadata is defined as a Zarr convention.
 Compatible means that this storage of points could in the future be proposed as an OME-NGFF
@@ -555,7 +560,7 @@ first, each with its grid and its fraction:
     }
   ],
   "spatial_index": {
-    "version": "0.1.0-draft",
+    "version": "0.1.0-draft+parquet",
     "axes": ["x", "y", "z"],
     "feature_key": "gene",
     "levels": [
@@ -579,7 +584,10 @@ first, each with its grid and its fraction:
 
 `version` is the version of this specification that the element follows; it MUST be given, so that
 readers can tell future versions (e.g. with tiles in Morton order) apart. While this RFC is a draft,
-the version carries the suffix `-draft`. Following the versioning of Zarr conventions, a released
+the version carries the suffix `-draft`. The version MUST end with the storage format of the element,
+`+parquet` or `+zarr` (here `0.1.0-draft+parquet`; released, e.g. `0.1.0+parquet`), so that a reader
+knows the format from the metadata alone. As in semantic versioning, the part after `+` does not
+change the version: `0.1.0+parquet` and `0.1.0+zarr` follow the same specification. Following the versioning of Zarr conventions, a released
 version will also be referenced by a `spec_url` (and `schema_url`) pinned to that version, e.g. a
 tagged URL. `axes` MUST list all the spatial axes of the element (see [Grid and tiles](#grid-and-tiles)).
 `levels[l]` gives the grid of level $l$: `origin`, `tile_size` and `grid_shape` (the number of tiles
@@ -791,7 +799,8 @@ a spatial index.
 | | tile size for the typical tile (median of level 0 about 5,000 to 20,000 points) | SHOULD | [Choosing the tile size and the rates](#choosing-the-tile-size-and-the-rates) |
 | | feature column, at most one | MAY | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
 | Storage format | metadata: `spatial_index` convention in `zarr.json`, with its `version`, `axes` and `levels` | MUST | [Metadata](#metadata) |
-| | Parquet (default) or Zarr (experimental), same layout | MUST, one of them | [File layout](#file-layout) |
+| | Parquet (default) or Zarr (experimental), same layout; all the tables of an element in the same format | MUST, one of them | [Storage format](#storage-format) |
+| | `version` ending with the format: `+parquet` or `+zarr` | MUST | [Metadata](#metadata) |
 | | Parquet sidecar: part files in order, their first rows, global categories | MUST, in Parquet | [Metadata](#metadata) |
 | | column `__spatialdata_p__`, uint16 codes | MUST, only with a spatial index | [Columns](#columns) |
 | | tile-major table, levels as bands | MUST | [Levels and bands](#levels-and-bands) |
@@ -824,6 +833,13 @@ a spatial index.
 
 **Grid and levels**
 
+- Points sorted by the Morton code (Z-order) of their coordinates, instead of tiles and offsets
+  ([scverse/spatialdata#974](https://github.com/scverse/spatialdata/issues/974), Mark Keller): with
+  only the extent of the data in the metadata, a box query becomes a few ranges of Morton codes, found
+  by binary search on a `morton_code` column, and no index is stored. Not chosen: a lookup needs
+  several reads of that column instead of one read of the offsets, and it gives no sampled levels and
+  no feature-major order. Ordering the tiles themselves by Morton code remains a possible extension
+  (see [Tiles ordering](#tiles-ordering)).
 - Image-pixel grid: SpatialData has no pixel space, and points can exist without an image.
 - The [zarr-conventions `multiscales`](https://github.com/zarr-conventions/multiscales) convention
   for the levels: it adds a dependency on an external convention without adding information. Its
