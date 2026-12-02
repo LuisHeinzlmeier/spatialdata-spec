@@ -147,6 +147,17 @@ html_copy_source = True  # the download button offers the Markdown source
 # Canonical URL of this version on the published site.
 html_baseurl = f"{site_url}{spec_path}/" if spec_path else site_url
 
+# call for feedback on open RFCs, on every page of the published site (not on previews)
+ZULIP_TILING = (
+    "https://scverse.zulipchat.com/#narrow/channel/443514-spatialdata-dev/topic/"
+    "Spatial.20Tiling.20of.20vector.20data.20compatible.20with.20Celldega"
+)
+rfc_feedback = (
+    f'<span class="spec-rfc-feedback"><strong>Feedback wanted</strong> on RFC 3 (<a href="{site_url}rfcs/0003-tiled-points.html">tiled points</a>) '
+    f'and RFC 4 (<a href="{site_url}rfcs/0004-tiled-shapes.html">tiled shapes</a>): '
+    f'<a href="{repository_url}/issues">open an issue</a> or join the <a href="{ZULIP_TILING}">Zulip thread</a>.</span>'
+)
+
 if spec_preview_of:
     of = (
         f'pull request <a href="{repository_url}/pull/{spec_preview_pr}">#{spec_preview_pr}</a>'
@@ -170,7 +181,7 @@ elif spec_storage_format == "dev":
 elif spec_draft:
     announcement = f'Draft under development. <a href="{repository_url}/issues">Report a problem / give feedback</a>.'
 else:
-    announcement = ""
+    announcement = rfc_feedback
 
 # no search box: the site is small, and the browser finds text on the one specification page
 html_sidebars = {"**": ["navbar-logo.html", "sbt-sidebar-nav.html"]}
