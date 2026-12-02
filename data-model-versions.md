@@ -7,7 +7,8 @@ that older readers can safely ignore; a major version removes or changes a conce
 {ref}`storage format version <storage-versions>` encodes one data model version (without its patch
 number: the two parts have their own patch releases), which is
 therefore not written to stores. Corrections can also be made to a released version without a new
-version; the next patch version then includes them.
+version; the next patch version then includes them. The changes in each version are listed in the
+{doc}`changelog <data-model-changelog>`.
 
 (data-model-next)=
 ## Upcoming version
@@ -26,11 +27,3 @@ with the first storage format version that encodes it (see {ref}`contributing-ve
 Data model 1.0 is the model as `spatialdata` has implemented it up to 0.8, described in
 {doc}`data-model`; all storage formats so far encode it. Its patch releases differ only in
 corrections and recommendations, so the same datasets are valid under each.
-
-### Changes in 1.0.1
-
-- Labels: a nonzero value denotes the same instance at every resolution level; each pixel of a
-  lower-resolution level should take the value of one of the full-resolution pixels it covers
-  ([#95](https://github.com/scverse/spatialdata-spec/pull/95)).
-- Labels: values should be non-negative and smaller than 2<sup>53</sup>
-  ([#100](https://github.com/scverse/spatialdata-spec/pull/100)).

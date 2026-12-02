@@ -1,0 +1,38 @@
+name: Release
+
+# On a release tag (data-model-<version>), creates the GitHub release of that version, with the section
+# "## <version> (<date>)" of data-model-changelog.md as its notes.
+
+on:
+  push:
+    tags: ["data-model-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Create the GitHub release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release notes from the changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#data-model-}"
+          awk -v v="$version" '/^## /{p = ($2 == v); next} /^\(.*\)=$/{next} p' data-model-changelog.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::data-model-changelog.md has no section '## $version (<date>)'"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_ENV"
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Data model $version" --notes-file notes.md

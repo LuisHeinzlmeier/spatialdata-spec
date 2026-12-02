@@ -222,4 +222,5 @@ Annotation relationships do not depend on coordinate systems or transformations.
 :hidden: true
 
 Version history <data-model-versions>
+Changelog <data-model-changelog>
 ```
