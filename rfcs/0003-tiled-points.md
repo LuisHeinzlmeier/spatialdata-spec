@@ -738,9 +738,13 @@ panel, whatever the number of tiles.
 ### Reading
 
 A client chooses a budget from the number of points in view, counted from the offsets without reading
-any point, then reads the bands from the coarsest one. It reads from the feature-major table if it
-shows only some features, the table exists, and it reads fewer rows there; otherwise from the
-tile-major table:
+any point, then reads the bands from the coarsest one. If it shows only some features and the
+feature-major table exists, it MAY read from it when that is cheaper, for example when it reads fewer
+rows there, or makes fewer requests; otherwise it reads from the tile-major table. The choice is left
+to the client: over a network the number of requests often matters more than the number of rows. On
+the kidney transcripts over S3 with 50 ms per request, for 3 common genes in a 200 µm view, the
+tile-major table reads fewer bytes (43 MB) in 116 requests, the feature-major table 68 MB in 47
+contiguous requests, and is 2 times faster. The pseudo-code below uses the number of rows:
 
 ```python
 n = count_in_view(view)                             # from the offsets, see below
