@@ -738,12 +738,16 @@ panel, whatever the number of tiles.
 ### Reading
 
 A client chooses a budget from the number of points in view, counted from the offsets without reading
-any point, then reads the bands from the coarsest one. It reads from the feature-major table if it
-shows only some features, the table exists, and it reads fewer rows there; otherwise from the
-tile-major table:
+any point, then reads the bands from the coarsest one. If it shows only some features and the
+feature-major table exists, it MAY read from it when that is cheaper, for example when it reads fewer
+rows there, or makes fewer requests; otherwise it reads from the tile-major table. The choice is left
+to the client: over a network the number of requests often matters more than the number of rows. On
+the kidney transcripts over S3 with 50 ms per request, for 3 common genes in a 200 µm view, the
+tile-major table reads fewer bytes (43 MB) in 116 requests, the feature-major table 68 MB in 47
+contiguous requests, and is 2 times faster. The pseudo-code below uses the number of rows:
 
 ```python
-n = count_in_view(view, selection)                  # from the offsets, see below
+n = count_in_view(view)                             # from the offsets, see below
 b = min(1, max_points / n)                          # the budget, see "Reading with a budget"
 l = coarsest level with P(l) >= b
 rows_tile = sum of O[k + 1] - O[k] over the tiles of the view in bands L, …, l
@@ -766,9 +770,17 @@ a binary search; in the feature-major table, only inside band $l$, $[\, E^{(l+1)
 Thinking of the budget as a number of points, a reader MAY instead read the first
 $\lceil b\, n \rceil$ rows of a range of $n$ rows, without reading $p$: since $p$ is uniform, these
 are on average the same points.
-`count_in_view` sums $O_{k+1} - O_k$ over the tiles in view, each weighted by the part of the tile
+`count_in_view` sums $O_{k+1} - O_k$ over the tiles in view (the points of all the features), each weighted by the part of the tile
 that lies in the view: the tiles of the coarse bands are larger than the view, and counting them whole
 overestimates the points in view by orders of magnitude when zoomed in.
+
+Over a network, each request costs a round trip (tens of milliseconds to a cloud store), and opening an
+element costs more requests than a small query: the metadata of each group and array of the index, then
+the footers of the Parquet files. Writers SHOULD consolidate the Zarr metadata of the element (e.g. the
+consolidated metadata of zarr-python), so that a reader finds all the arrays of the index in one
+request. Readers SHOULD open an element once and keep it open across queries, e.g. while a viewer pans
+and zooms, reusing the metadata, the offsets and the footers already read. On the kidney cells of RFC 4
+over S3, a fresh reader makes 16 requests before its first query, and a query of a 100 µm view makes 4.
 
 ### Compatibility
 
@@ -807,9 +819,10 @@ a spatial index.
 | | tile index: `tile_offsets` of every band (int32 or int64) | MUST | [Tile index](#tile-index) |
 | | row groups of 100,000 to 1,000,000 rows, starting at tiles; part files starting at tiles (Parquet); chunks of about a tile, in shards (Zarr) | SHOULD | [Points as a tall table](#points-as-a-tall-table) |
 | | per-row-group dictionaries with only the categories present (Parquet) | SHOULD | [Columns](#columns) |
-| | feature-major table, for the feature column | MUST, with a feature column | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
+| | feature-major table, sorted by `feature_key` | MAY | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
 | | feature index: `feature_offsets` per level | MUST, with a feature-major table | [Feature index](#feature-index) |
 | | offsets chunked for small reads (e.g. 65,536 entries) | SHOULD | [Tile index](#tile-index) |
+| | consolidated Zarr metadata; readers keep an element open across queries | SHOULD | [Reading](#reading) |
 | | coordinate and feature columns first | SHOULD | [Order of the columns](#order-of-the-columns) |
 | | identifier column of the points | MAY be dropped | [Columns](#columns) |
 
