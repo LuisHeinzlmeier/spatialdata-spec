@@ -1,8 +1,8 @@
 # Versions of the specification published on the website, newest first.
 #
 # The data model and the storage format each have their own branch, data-model and storage-format,
-# holding the current version with the editorial corrections made since its release, and tags
-# data-model-<version> and storage-format-<version>, the text as first released. Each storage format
+# holding the development version (built as "dev"), and tags data-model-<version> and
+# storage-format-<version>, the text of each release. Each storage format
 # version encodes one data model version and includes its text, from the branch, tag or directory
 # given for it under [[data_model]]: written once, for all storage formats that encode it. Each
 # storage format version is built with the website code of this branch, at
@@ -10,8 +10,12 @@
 # newest storage format of that data model. In-memory formats will sit next to the storage format
 # under their data model version (data-model/<data_model>/python/<version>/).
 #
-#   ref             branch or tag the content comes from: storage-format for the current version,
-#                   maintenance/storage-format-<version> for an older one (or its tag)
+#   ref             branch or tag the content comes from: storage-format (data-model) for the
+#                   development version, the release tag of a version (storage-format-0.4), or
+#                   maintenance/storage-format-<version> once that version has been corrected. A
+#                   release tag stands for its newest patch release: build.py builds 0.4 from the
+#                   tag storage-format-0.4.<patch> with the highest patch number, if there is one, so
+#                   that a patch release needs no change here
 #   data_model      version of the abstract data model
 #   storage_format  storage format version
 #   draft           true for a version still under development (shows the draft banner)
@@ -32,7 +36,7 @@ ref = "data-model" # the development version: changes merged since the last rele
 
 [[data_model]]
 version = "1.0"
-ref = "maintenance/data-model-1.0" # released as the tag data-model-1.0
+ref = "data-model-1.0" # its newest patch release (1.0.1)
 
 [[version]]
 ref = "storage-format" # the development version: changes merged since the last release
@@ -41,7 +45,7 @@ storage_format = "dev"
 draft = true
 
 [[version]]
-ref = "maintenance/storage-format-0.4" # released as the tag storage-format-0.4
+ref = "storage-format-0.4" # its newest patch release (0.4.1)
 data_model = "1.0"
 storage_format = "0.4"
 preferred = true

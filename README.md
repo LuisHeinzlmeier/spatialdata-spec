@@ -43,12 +43,15 @@ instead of its tag (for example the output of `tools/write_history.py --out` on 
 
 1. Tag the release commit of `storage-format` as `storage-format-<version>` (and of `data-model` as
    `data-model-<version>`, if the data model changes).
-2. Make `maintenance/storage-format-<version>` (and `maintenance/data-model-<version>`) from the tag.
-3. In `versions.toml` on this branch, build the version from its maintenance branch, above the
-   previous release, and move `preferred` to it. A patch release (0.4.1) instead moves the
-   maintenance branch of its version (0.4) to the new tag and names the tag in that version's entry
-   (`tag = "storage-format-0.4.1"`); its directory stays. Never change the directory of a published
-   version: it is part of every permalink.
+2. In `versions.toml` on this branch, build the version from its tag, above the previous release,
+   and move `preferred` to it. Never change the directory of a published version: it is part of
+   every permalink. A patch release (`storage-format-0.4.1`) needs no change here: the entry of its
+   version builds from the tag `storage-format-0.4`, which stands for its newest patch release. Run
+   the Site workflow afterwards (`gh workflow run site.yaml --ref site`) if no push has rebuilt
+   the site since the tag was pushed.
+3. A later correction to a released version goes into `maintenance/storage-format-<version>` (or
+   `maintenance/data-model-<version>`) by pull request, after the branch has taken the release tag
+   (a pull request that merges it); the version is then built from that branch.
 
 ## License
 

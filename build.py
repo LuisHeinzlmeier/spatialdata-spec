@@ -57,6 +57,14 @@ def resolve(ref):
     sys.exit(f"build.py: no branch or tag named {ref!r}")
 
 
+def newest_patch(tag):
+    """The newest patch release of a release tag, <part>-<version>: the tag <part>-<version>.<patch>
+    with the highest patch number, or the tag itself if there is none."""
+    patch = re.compile(re.escape(tag) + r"\.(\d+)")
+    found = [t for t in git("tag", "--list", f"{tag}.*").stdout.split() if patch.fullmatch(t)]
+    return max(found, key=lambda t: int(patch.fullmatch(t)[1]), default=tag)
+
+
 BRANCH_SKIP = ("README.md", "LICENSE.md", ".github")  # of the branches data-model and rfcs, not pages
 OVERLAID_AUTHORS = "data-model-authors.yml"  # the overlaid branch's authors.yml (see _ext/spec_authors.py)
 
@@ -453,6 +461,14 @@ def main():
     site_url = args.site_url.rstrip("/") + "/"
 
     listing = tomllib.loads(args.versions.read_text())
+    # each version's release tag is its newest patch release (storage-format-0.4.1 for 0.4); a version
+    # built from its release tag is built from that patch, so a patch release needs no change here
+    parts = [("storage-format", v, v["storage_format"]) for v in listing["version"]]
+    parts += [("data-model", d, d["version"]) for d in listing.get("data_model", [])]
+    for part, entry, number in parts:
+        entry["tag"] = newest_patch(f"{part}-{number}")
+        if entry.get("ref") == f"{part}-{number}":
+            entry["ref"] = entry["tag"]
     versions = listing["version"]
     # the branch, tag or directory of each data model version (none: in the storage format's own)
     data_model_from = {d["version"]: d for d in listing.get("data_model", [])}
@@ -479,18 +495,15 @@ def main():
         rfcs = {"source": args.rfcs_source} if args.rfcs_source else listing["rfcs"]
         latest = {"ref": preferred["ref"], "source": preferred.get("source"), "latest": True, "rfcs_from": rfcs}
         versions = [latest, *data_models(versions), *versions]
-    # the release tag of each storage format version, by the branch its text comes from
-    # a version may name its tag: the series "0.4" is built from its newest patch, tag storage-format-0.4.1
-    release_tags = {v["ref"]: v.get("tag", f"storage-format-{v['storage_format']}") for v in listing["version"]}
+    # the release tag of each storage format version, by the branch or tag its text comes from
+    release_tags = {v["ref"]: v["tag"] for v in listing["version"]}
     for version in versions:  # the root and a preview show the data model of the preferred version
         model = version.get("data_model") or preferred["data_model"]
         if model in data_model_from:
             version["data_model_from"] = data_model_from[model]
         sources = {
             "content": provenance(version, release_tags.get(version["ref"])),
-            "data_model": provenance(
-                version["data_model_from"], version["data_model_from"].get("tag") or f"data-model-{model}"
-            )
+            "data_model": provenance(version["data_model_from"], version["data_model_from"]["tag"])
             if version.get("data_model_from")
             else None,
         }

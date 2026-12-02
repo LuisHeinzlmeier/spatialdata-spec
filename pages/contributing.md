@@ -113,9 +113,10 @@ collects them. A change that touches both parts is two pull requests, one agains
 link to each other. A change that needs a new version also gives the draft's container format
 version a `-dev` suffix and lists the change in {ref}`storage-next`.
 
-Each released version is built from a branch `maintenance/storage-format-<version>` (or
-`maintenance/data-model-<version>`) made from its tag. It takes only corrections: bug fixes to the
-prose and clarifications, which change neither what is valid nor what is recommended. Under its
+Each released version is built from its tag, or, once it has been corrected, from its branch
+`maintenance/storage-format-<version>` (or `maintenance/data-model-<version>`). That branch takes
+only corrections: bug fixes to the prose and clarifications, which change neither what is valid nor
+what is recommended. Under its
 title, each specification page says whether its text is as released or corrected since, linking the
 changes; its footer names the commit the text was built from and the release tag.
 
