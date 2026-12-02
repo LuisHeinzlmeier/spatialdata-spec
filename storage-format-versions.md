@@ -20,7 +20,8 @@ recommendations: it keeps the container and element versions of the version it p
 (0.4 = 0.4.0), and the same stores are valid. A storage format version encodes a data model
 version without its patch number (0.4.1 encodes data model 1.0); each part has its own patch
 releases. Corrections can also be made to a released version without a new version; the
-next patch version then includes them.
+next patch version then includes them. The changes in each version are listed in the
+{doc}`changelog <storage-format-changelog>`.
 
 Several version numbers are involved. A store records the container format, element and NGFF
 versions (and optionally the writing software's version), but not the storage format or data
@@ -49,7 +50,7 @@ Candidate changes for storage format 0.5 (container format 0.3); none is agreed 
 | Record which element a points `instance_key` refers to (`instance_key_element`) | semantic conventions draft ([#6](https://github.com/scverse/spatialdata-spec/pull/6)) | points |
 | Move the table `version` under `spatialdata_attrs` like the other element types | {ref}`Tables <storage-tables-attributes>` | tables |
 | Give the sequence inner `input` / `output` objects meaningful names or drop them | {ref}`Coordinate systems and transformations <storage-coordinate-systems-transformation-types>` | all spatial elements |
-| Decide whether byte-level changes that readers following the specification do not notice (such as the pyramid array names) bump the element version; today they do not | {ref}`Changes without a version bump <storage-changes-without-bump>` | all elements |
+| Decide whether byte-level changes that readers following the specification do not notice (such as the pyramid array names) bump the element version; today they do not | {ref}`Compatibility matrix <storage-changes-without-bump>` | all elements |
 | Persist per-element user attributes | semantic conventions draft ([#6](https://github.com/scverse/spatialdata-spec/pull/6)) | all elements |
 | Drop boolean labels (NGFF 0.5 and later allow only `uint8` … `int64`) | {ref}`Labels <storage-labels>` | raster |
 
@@ -63,17 +64,6 @@ Candidate changes for storage format 0.5 (container format 0.3); none is agreed 
 | 0.3 | 1.0 | `"0.1"` | deprecated; written by `spatialdata` 0.4.0 – 0.5.x, and by ≥ 0.6 on request |
 | 0.2 | 1.0 | `"0.1"`, or absent | deprecated; written by `spatialdata` 0.2.2 – 0.3.x |
 | 0.1 | 1.0 | absent, read as `"0.1"` | deprecated; written by `spatialdata` < 0.2.2 |
-
-### Changes in 0.4.1
-
-Released together with data model 1.0.1 ({doc}`changes <data-model-versions>`).
-
-- Labels: writers should not write boolean labels; the recommendation on how lower resolution levels
-  are computed moves to the data model; the divergences from NGFF are documented
-  ([#89](https://github.com/scverse/spatialdata-spec/pull/89)).
-- Labels: writers should use the smallest integer type that holds all values; implementation note
-  on the 2<sup>53</sup> limit and on negative values
-  ([#101](https://github.com/scverse/spatialdata-spec/pull/101)).
 
 (compatibility-matrix)=
 ## Compatibility matrix
@@ -105,8 +95,20 @@ container 0.1. `spatialdata` reads every combination listed here.
 Storage format 0.3 is written by `spatialdata` 0.4.0 – 0.5.x and, on request, by `spatialdata`
 0.6.0 and later. Both write the same container, element, Zarr and NGFF versions; stores written by
 the later releases differ only in ways that change no version, such as per-level translations,
-pyramid array names `s0`, `s1`, … and the GeoArrow encoding of shapes (see
-{ref}`storage-changes-without-bump`).
+pyramid array names `s0`, `s1`, … and the GeoArrow encoding of shapes.
+
+(storage-changes-without-bump)=
+Stores of the same version can still differ, depending on the `spatialdata` release and the
+dependencies that wrote them. These differences change no format version and are within what this
+specification allows, but implementers should know them:
+
+| Written by | Difference |
+|------------|------------|
+| `spatialdata` 0.8 (ome-zarr-py 0.19) vs 0.6 (ome-zarr-py 0.12) | pyramid arrays named `s0`, `s1`, … instead of `0`, `1`, …; a `translation` of `(scale − 1) / 2` follows each per-level `scale`; `multiscales[0].name` is `"image"` instead of the group path; multiscale labels in Zarr v2 stores gain the missing `image-label` key |
+| `spatialdata` ≥ 0.7.0 | shapes 0.2 and 0.3 may use the GeoArrow geometry encoding (on request; WKB by default) |
+| `spatialdata` 0.6 and later vs earlier | per-level `translation` and `s0`, `s1`, … names depend on the installed ome-zarr-py (0.14 for the names, 0.18 for the translation) |
+| `anndata` ≥ 0.13 vs 0.12 | string indices and string columns use the `nullable-string-array` encoding (a group with `values` and `mask`) instead of `string-array` |
+| `pyarrow` / `pandas` releases | string columns in Parquet payloads are `large_string` instead of `string` |
 
 ## Element versions
 
@@ -126,18 +128,3 @@ pyramid array names `s0`, `s1`, … and the GeoArrow encoding of shapes (see
 The version of each element is read from `spatialdata_attrs.version` (raster, shapes, points) or
 from the top-level `version` attribute (tables); see
 {ref}`Element type and version <storage-datasets-element-type-and-version>`.
-
-(storage-changes-without-bump)=
-## Changes without a version bump
-
-Some differences between stores come from `spatialdata` releases or their dependencies without a
-change of any format version. They are within what this specification allows, but implementers
-should know them:
-
-| Written by | Difference |
-|------------|------------|
-| `spatialdata` 0.8 (ome-zarr-py 0.19) vs 0.6 (ome-zarr-py 0.12) | pyramid arrays named `s0`, `s1`, … instead of `0`, `1`, …; a `translation` of `(scale − 1) / 2` follows each per-level `scale`; `multiscales[0].name` is `"image"` instead of the group path; multiscale labels in Zarr v2 stores gain the missing `image-label` key |
-| `spatialdata` ≥ 0.7.0 | shapes 0.2 and 0.3 may use the GeoArrow geometry encoding (on request; WKB by default) |
-| `spatialdata` 0.6 and later vs earlier | per-level `translation` and `s0`, `s1`, … names depend on the installed ome-zarr-py (0.14 for the names, 0.18 for the translation) |
-| `anndata` ≥ 0.13 vs 0.12 | string indices and string columns use the `nullable-string-array` encoding (a group with `values` and `mask`) instead of `string-array` |
-| `pyarrow` / `pandas` releases | string columns in Parquet payloads are `large_string` instead of `string` |

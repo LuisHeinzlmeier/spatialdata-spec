@@ -1,0 +1,38 @@
+name: Release
+
+# On a release tag (storage-format-<version>), creates the GitHub release of that version, with the section
+# "## <version> (<date>)" of storage-format-changelog.md as its notes.
+
+on:
+  push:
+    tags: ["storage-format-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Create the GitHub release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release notes from the changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#storage-format-}"
+          awk -v v="$version" '/^## /{p = ($2 == v); next} /^\(.*\)=$/{next} p' storage-format-changelog.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::storage-format-changelog.md has no section '## $version (<date>)'"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_ENV"
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Storage format $version" --notes-file notes.md

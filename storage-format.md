@@ -1433,4 +1433,5 @@ NGFF has no table type. SpatialData tables follow the spirit of the (unmerged) N
 
 Examples and validation <storage-format-conformance>
 Version history <storage-format-versions>
+Changelog <storage-format-changelog>
 ```
