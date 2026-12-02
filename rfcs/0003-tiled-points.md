@@ -770,6 +770,14 @@ are on average the same points.
 that lies in the view: the tiles of the coarse bands are larger than the view, and counting them whole
 overestimates the points in view by orders of magnitude when zoomed in.
 
+Over a network, each request costs a round trip (tens of milliseconds to a cloud store), and opening an
+element costs more requests than a small query: the metadata of each group and array of the index, then
+the footers of the Parquet files. Writers SHOULD consolidate the Zarr metadata of the element (e.g. the
+consolidated metadata of zarr-python), so that a reader finds all the arrays of the index in one
+request. Readers SHOULD open an element once and keep it open across queries, e.g. while a viewer pans
+and zooms, reusing the metadata, the offsets and the footers already read. On the kidney cells of RFC 4
+over S3, a fresh reader makes 16 requests before its first query, and a query of a 100 µm view makes 4.
+
 ### Compatibility
 
 An element with `spatial_index` is a new version of the points format (see the versions of
@@ -810,6 +818,7 @@ a spatial index.
 | | feature-major table, sorted by `feature_key` | MAY | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
 | | feature index: `feature_offsets` per level | MUST, with a feature-major table | [Feature index](#feature-index) |
 | | offsets chunked for small reads (e.g. 65,536 entries) | SHOULD | [Tile index](#tile-index) |
+| | consolidated Zarr metadata; readers keep an element open across queries | SHOULD | [Reading](#reading) |
 | | coordinate and feature columns first | SHOULD | [Order of the columns](#order-of-the-columns) |
 | | identifier column of the points | MAY be dropped | [Columns](#columns) |
 

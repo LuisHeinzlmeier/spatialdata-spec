@@ -195,6 +195,10 @@ few kilobytes, one or two requests), which gives the byte range of each row grou
 fetches with range requests only the row groups that hold the tiles it needs. Splitting the shapes into
 several files would add requests, one more footer per file.
 
+The cost of opening an element over a network (the metadata of `tile_offsets/0` and `tile_bounds/0`, the
+footer) is larger than that of a small query. As in RFC 3 ("Reading"), writers SHOULD consolidate the
+Zarr metadata, and readers SHOULD open an element once and keep it open across queries.
+
 A reader cannot fetch less than one column of a row group, so the size of the row groups sets how much
 a small view downloads. The row groups of the shapes SHOULD therefore be smaller than those of the
 points (RFC 3, 100,000 to 1,000,000 rows): about 5,000 shapes, about 0.5 MB for the kidney cells
