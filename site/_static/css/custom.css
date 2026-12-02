@@ -35,6 +35,22 @@ html[data-theme="dark"] {
     text-decoration: underline;
 }
 
+/* Call for feedback on open RFCs (conf.py rfc_feedback): a box below the title of the home page */
+.spec-rfc-feedback {
+    margin: 0.5rem 0 1.5rem;
+    padding: 0.6rem 1rem;
+    font-size: 0.9rem;
+    color: #1f2937;
+    background: #e0f2fe;
+    border-left: 4px solid #0284c7;
+    border-radius: 0.25rem;
+}
+
+.spec-rfc-feedback a {
+    color: #075985;
+    text-decoration: underline;
+}
+
 /* Tables: compact, spec style */
 table.table,
 .bd-content table.docutils {

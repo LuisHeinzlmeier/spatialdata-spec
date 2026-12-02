@@ -147,6 +147,17 @@ html_copy_source = True  # the download button offers the Markdown source
 # Canonical URL of this version on the published site.
 html_baseurl = f"{site_url}{spec_path}/" if spec_path else site_url
 
+# call for feedback on open RFCs: a box right below the title of the home page (_page_context)
+ZULIP_TILING = (
+    "https://scverse.zulipchat.com/#narrow/channel/443514-spatialdata-dev/topic/"
+    "Spatial.20Tiling.20of.20vector.20data.20compatible.20with.20Celldega"
+)
+rfc_feedback = (
+    f'<div class="spec-rfc-feedback"><strong>Feedback wanted</strong> on RFC 3 (<a href="{site_url}rfcs/0003-tiled-points.html">tiled points</a>) '
+    f'and RFC 4 (<a href="{site_url}rfcs/0004-tiled-shapes.html">tiled shapes</a>): '
+    f'<a href="{repository_url}/issues">open an issue</a> or join the <a href="{ZULIP_TILING}">Zulip thread</a>.</div>'
+)
+
 if spec_preview_of:
     of = (
         f'pull request <a href="{repository_url}/pull/{spec_preview_pr}">#{spec_preview_pr}</a>'
@@ -441,6 +452,10 @@ def _page_context(app, pagename, templatename, context, doctree):
 
         context["generate_toctree_html"] = navigation
     _edit_button(context, pagename)
+    body = context.get("body") or ""
+    if pagename == "index" and rfc_feedback and "</h1>" in body:  # right below the title of the home page
+        head, rest = body.split("</h1>", 1)
+        context["body"] = Markup(f"{head}</h1>{rfc_feedback}{rest}")
     if spec_path == "preview":  # a preview of a branch or pull request: not for search engines
         context["metatags"] = context.get("metatags", "") + '<meta name="robots" content="noindex">\n'
         return
