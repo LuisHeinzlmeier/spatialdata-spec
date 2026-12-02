@@ -53,11 +53,11 @@ review and more testing.
 For example, for the 399,000 cells of a 10x Atera kidney section (median width 8.7 µm, 90th percentile
 14.2 µm), the fraction of cells entirely within the tile of their centroid is:
 
-| Tile size | 6.7 µm | 13.4 µm | 26.7 µm | 53.5 µm | 107 µm |
-| :- | :- | :- | :- | :- | :- |
-| Cells within their tile | 0.8% | 13% | 43% | 68% | 83% |
+| Tile size | 6.7 µm | 13.4 µm | 26.7 µm | 38.1 µm | 53.5 µm | 107 µm |
+| :- | :- | :- | :- | :- | :- | :- |
+| Cells within their tile | 0.8% | 13% | 43% | 57% | 68% | 83% |
 
-Tiles of 53.5 µm or more suit these cells. The transcripts of the same dataset want tiles of about
+The smallest tile that satisfies the rule is about 38 µm, so tiles of 38 µm or more suit these cells. The transcripts of the same dataset want tiles of about
 27 µm (RFC 3), where only 43% of the cells lie within their tile: this is why the shapes do not reuse
 the grid of the points, and each element has its own (see "The grid of the shapes" in
 [Spatial order](#spatial-order)).
@@ -114,7 +114,7 @@ The bounds of each tile, the bounding box of its shapes, and `tile_bounds/0`.
 "spatial_index": {
   "version": "0.1.0-draft+parquet",
   "axes": ["x", "y"],
-  "levels": [{"origin": [0.0, 0.0], "tile_size": [53.5, 53.5], "grid_shape": [226, 132]}],
+  "levels": [{"origin": [0.0, 0.0], "tile_size": [38.1, 38.1], "grid_shape": [309, 180]}],
   "table": "table"
 }
 ```
@@ -137,7 +137,7 @@ uniform way.
 **The grid of the shapes.** Each shapes element (the SpatialData term for a collection of shapes, such
 as the cell boundaries of a section) has its own, independent grid (RFC 3), chosen for its own data: the shapes by the rule of [When to use it](#when-to-use-it), the points by their density (RFC 3,
 "Choosing the tile size and the rates"). The two usually want different tile sizes (in the kidney
-example of [When to use it](#when-to-use-it), about 27 µm for the transcripts and 53.5 µm for the
+example of [When to use it](#when-to-use-it), about 27 µm for the transcripts and 38 µm for the
 cells), and the grid of each element covers its own bounding box. Several tiles can share a row group
 (Parquet) or a shard (Zarr) (see [File layout](#file-layout) for the size of the row groups).
 
@@ -187,8 +187,8 @@ to find the file that holds a row. With a single file there is nothing to map: n
 and keep in sync with the data, and no extra step for readers. A single file is enough for shapes.
 Several files help to write in parallel, or when the data is very large: a points element can have
 hundreds of millions of rows. Shapes are far fewer, one per cell or nucleus: the 399,000 cells of the
-kidney example in [When to use it](#when-to-use-it) take 69 MB, a file that one process writes
-quickly.
+kidney example in [When to use it](#when-to-use-it) take 39 MB in GeoArrow (69 MB as distributed, in
+WKB), a file that one process writes in a few seconds.
 
 A reader does not download the whole file, also over HTTP: it fetches the footer of the file (its last
 few kilobytes, one or two requests), which gives the byte range of each row group and column, then
@@ -197,9 +197,12 @@ several files would add requests, one more footer per file.
 
 A reader cannot fetch less than one column of a row group, so the size of the row groups sets how much
 a small view downloads. The row groups of the shapes SHOULD therefore be smaller than those of the
-points (RFC 3, 100,000 to 1,000,000 rows): about 10,000 shapes, about 2 MB for the kidney cells
-(170 bytes per cell), starting at the start of a tile. This value is not benchmarked yet, and may
-change after benchmarks and adoption. In Zarr, the chunks of the shapes follow the same advice.
+points (RFC 3, 100,000 to 1,000,000 rows): about 5,000 shapes, about 0.5 MB for the kidney cells
+(about 100 bytes per cell), starting at the start of a tile. On the kidney cells, a view of
+100 µm × 100 µm then reads about 1 MB in 2 row groups, against 1.3 MB with 10,000 shapes and 9.6 MB
+with 100,000; smaller row groups read little less, and the footer grows (180 kB with 1,000 shapes, 38 kB
+with 5,000). This value comes from benchmarks on one dataset, and may change after more benchmarks and
+adoption. In Zarr, the chunks of the shapes follow the same advice.
 
 ```text
 shapes/<name>/
@@ -332,10 +335,11 @@ the largest distance from a centroid to the edge of its shape (30.8 µm × 21.9 
 
 ## Implementation
 
-An experimental implementation (sorting by tile, GeoArrow, a single margin instead of the bounds per tile, table in the order of the shapes
-with a CSC layer, a napari-spatialdata reader of the shapes in view) was tested on the 399,000 cells of
-a 10x Atera kidney dataset: a box of 1 mm reads its cells in 21 ms instead of 0.22 s, and one gene for
-all the cells takes 5 ms from CSC instead of 2.3 s from CSR.
+An experimental implementation of this version (sorting by tile, `tile_bounds/0`, GeoArrow in a single
+file, table in the order of the shapes with a CSC layer, a napari-spatialdata reader of the shapes in
+view) was tested on the 399,000 cells of a 10x Atera kidney dataset, on a local disk: a box of 1 mm
+reads its cells in 19 ms instead of 0.37 s, and one gene for all the cells takes 50 ms from CSC instead
+of 2.9 s from CSR.
 
 Implementations and prototype implementations, in libraries (e.g. spatialdata, spatialdata-io) or in
 viewers (e.g. Celldega, Vitessce), are welcome: please add links to them here as they become

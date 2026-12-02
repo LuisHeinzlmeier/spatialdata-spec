@@ -807,7 +807,7 @@ a spatial index.
 | | tile index: `tile_offsets` of every band (int32 or int64) | MUST | [Tile index](#tile-index) |
 | | row groups of 100,000 to 1,000,000 rows, starting at tiles; part files starting at tiles (Parquet); chunks of about a tile, in shards (Zarr) | SHOULD | [Points as a tall table](#points-as-a-tall-table) |
 | | per-row-group dictionaries with only the categories present (Parquet) | SHOULD | [Columns](#columns) |
-| | feature-major table, for the feature column | MUST, with a feature column | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
+| | feature-major table, sorted by `feature_key` | MAY | [Tile-major order and feature-major order](#tile-major-order-and-feature-major-order) |
 | | feature index: `feature_offsets` per level | MUST, with a feature-major table | [Feature index](#feature-index) |
 | | offsets chunked for small reads (e.g. 65,536 entries) | SHOULD | [Tile index](#tile-index) |
 | | coordinate and feature columns first | SHOULD | [Order of the columns](#order-of-the-columns) |
