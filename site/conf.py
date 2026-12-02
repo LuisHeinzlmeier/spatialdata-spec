@@ -320,6 +320,10 @@ def _sources(pagename):
                 "released": source.get("released"),
                 "tag_url": f"{repository_url}/blob/{tag}/{path}" if tag else None,
                 "compare_url": f"{repository_url}/compare/{tag}...{commit}" if tag else None,
+                # the development version: the changes since the last release
+                "since": source.get("since"),
+                "since_version": source["since"].rsplit("-", 1)[1] if source.get("since") else None,
+                "since_url": f"{repository_url}/compare/{source['since']}...{commit}" if source.get("since") else None,
             }
         )
     return sources
@@ -336,6 +340,11 @@ def _status(s):
         return f"{what}, [as released]({s['tag_url']})"
     if s["tag"]:
         return f'{what}, [corrected {day}]({s["compare_url"]} "Changes since the release"){local}'
+    if s.get("since"):
+        return (
+            f"{what}, draft of {day}{local}, "
+            f'[changes since {s["since_version"]}]({s["since_url"]} "Changes since the last release")'
+        )
     return f"{what}, [draft of {day}]({s['url']}){local}"
 
 

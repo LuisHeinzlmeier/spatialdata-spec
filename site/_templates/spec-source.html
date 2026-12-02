@@ -10,6 +10,7 @@
   {%- if s.dirty %}, with local changes{% endif %}
   {%- if s.tag %}; released as <a href="{{ s.tag_url }}">{{ s.tag }}</a>,
   <a href="{{ s.compare_url }}">changes since</a>.
+  {%- elif s.since %}; not released yet, <a href="{{ s.since_url }}">changes since {{ s.since }}</a>.
   {%- else %}; not released yet.
   {%- endif %}
   {%- endif %}
