@@ -1,13 +1,13 @@
 ---
-rfc: N  # the next number not used on the branch or by an open pull request, never reused; the file is rfcs/NNNN-name.md; on a clash, the pull request merged second renumbers
-title: "Title"
+rfc: 6
+title: "Segmentation QC at Open Problems Hackathon"
 authors: "First Author ([@first-author](https://github.com/first-author)), Second Author; input from Third Person ([@third-person](https://github.com/third-person)), Fourth Person"  # names, no email addresses; GitHub handles optional
 status: "draft"  # idea, planned, draft, under review, accepted, specified, released, rejected or withdrawn
 type: "data model; storage format; discussion"  # keep what applies: data model and/or storage format; or discussion alone, when the RFC changes neither
-created: YYYY-MM-DD
+created: 2026-12-08
 ---
 
-# RFC N: Title
+# RFC 6: Segmentation QC at Open Problems Hackathon
 
 ## Abstract
 
