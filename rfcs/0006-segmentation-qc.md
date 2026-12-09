@@ -1,17 +1,17 @@
+---
+rfc: 6
+title: "Multiple cell segmentations and their quality control in one SpatialData object"
+authors: "Luis Heinzlmeier ([@LuisHeinzlmeier](https://github.com/LuisHeinzlmeier)), Daria Lazic ([@LazDaria](https://github.com/LazDaria)), Alex Lederer ([@arl94](https://github.com/arl94)), Amirhossein Nilchi ([@nilchia](https://github.com/nilchia)), [@SanArfin](https://github.com/SanArfin)"
+status: "idea"
+type: "data model"  # conventions on existing elements
+created: 2026-12-08
+---
+
 # RFC 6: Multiple cell segmentations and their quality control in one SpatialData object
-
-Dec 8, 2026 · @Luis
-
-| Field | Value |
-| --- | --- |
-| Type | Data model (conventions on existing elements) |
-| Authors | \[names\] |
-| Status | Idea |
-| Created | 2026-12-08 |
 
 ## Abstract
 
-Tools for segmenting spatial transcriptomics data, and tools for checking its quality, each return their results in a different format. This makes it hard to compare the quality of different segmentations. This RFC proposes conventions for storing several segmentation results of the same section in one SpatialData object. Everything is organised around a **named segmentation result**. For each one we record the priors it used and the cells it produced. QC metrics go to fixed places by level: pixel, transcript, cell, gene and section. For consistency, names use the QC tool as a prefix and the segmentation as suffix.
+Tools for segmenting spatial transcriptomics data, and tools for checking its quality, each return their results in a different format. This makes it hard to compare the quality of different segmentations. This RFC proposes conventions for storing several segmentation results of the same section in one SpatialData object. Everything is organised around a **named segmentation result**. For each one we store the cells it produced and how it assigned the transcripts. QC metrics go to fixed places by level: pixel, transcript, cell, gene and section. For consistency, names use the QC tool as a prefix and the segmentation as suffix.
 
 ## Description
 
@@ -19,9 +19,8 @@ Tools for segmenting spatial transcriptomics data, and tools for checking its qu
 
 1. **Outputs differ between tools.** Cellpose returns a label image only. Baysor returns per-transcript assignments with confidences and GeoJSON polygons. Proseg 3 writes SpatialData, but with generic names (`cell_boundaries`, `table`). Segger assigns transcripts but draws no boundaries.
 2. **Several segmentations per section collide.** Generic element names allow only one segmentation per object.
-3. **Priors are invisible.** Proseg needs nuclei and Segger needs polygons; Baysor can use a mask or ID column. Which inputs a result was based on is not recorded anywhere.
-4. **Transcripts are filtered inconsistently.** Tools drop low-quality or control transcripts from the points but not from the count matrix (SegTraQ #195), which biases QC metrics.
-5. **QC metrics have no fixed place.** Pixel maps, per-cell scores, per-gene values and section summaries end up in temporary files, in `obs` without prefixes, or nowhere.
+3. **Transcripts are filtered inconsistently.** Tools drop low-quality or control transcripts from the points but not from the count matrix (SegTraQ #195), which biases QC metrics.
+4. **QC metrics have no fixed place.** Pixel maps, per-cell scores, per-gene values and section summaries end up in temporary files, in `obs` without prefixes, or nowhere.
 
 ### Use cases
 
@@ -46,6 +45,7 @@ Every element that belongs to a segmentation carries its name:
 | Shapes | `cell_boundaries_<method>` | Output cell outlines, indexed by cell ID |
 | Table | `table_<method>` | Cell × gene counts for those cells |
 | Points column | `transcripts["cell_id_<method>"]` | Cell of each transcript |
+| Points columns (optional) | `transcripts["x_<method>"]`, `transcripts["y_<method>"]` | New transcript coordinates, if the method moves transcripts |
 | Labels (optional) | `cell_labels_<method>` | Rasterised output outlines, if a tool needs a mask |
 
 ### 2. Tables are linked to the output shapes
@@ -61,28 +61,20 @@ All transcripts from the instrument stay in `transcripts`. Instead of being filt
 
 - `cell_id_<method>`: the cell ID, or NaN if the transcript is in no cell. IDs are strings as the method delivered them, stored as a categorical.
 - Optional: `assign_prob_<method>` for methods that report an assignment probability (Proseg, Baysor).
+- Optional: `x_<method>`, `y_<method>` (and `z_<method>` in 3D) for methods that give transcripts new coordinates. The original `x`, `y`, `z` stay unchanged, so the measured and the moved position can be compared.
 
 ### 4. `cell_id` drives the counts
 
 `table_<method>.X` holds the counts for the cells in `cell_boundaries_<method>`. For methods with hard assignments, the count of gene `g` in cell `c` equals the number of transcripts with `cell_id_<method> == c` and `feature_name == g`. A validator can check this.
 
-### 5. The `segmentations` table
-
-One table, `sdata.tables["segmentations"]`, explains every segmentation in the object: one row per segmentation, not linked to any element.
-
-| Column | Example | Meaning |
-| --- | --- | --- |
-| `segmentation` (index) | `proseg` | Name |
-| `prior1`, `prior2` | `transcripts:overlaps_nucleus`, NaN | Prior used: element name, `element:column`, or NaN for none |
-
-### 6. Where QC metrics go
+### 5. Where QC metrics go
 
 | Level | Location | Examples |
 | --- | --- | --- |
 | Pixel, shared | Images (continuous maps), Labels (masks) | `spoqc_hqpr_<stain>`, `spoqc_qv_density`, ovrlpy VSI |
 | Pixel, per segmentation | Images or Labels with `_<method>` | `spoqc_hqcr_proseg`, `spoqc_mask_proseg` |
 | Transcript, shared | `transcripts` columns | `qv` |
-| Transcript, per segmentation | `transcripts` columns with `_<method>` | `cell_id_proseg`, `assign_prob_proseg` |
+| Transcript, per segmentation | `transcripts` columns with `_<method>` | `cell_id_proseg`, `assign_prob_proseg`, `x_proseg`, `y_proseg` |
 | Cell | `table_<method>.obs` | `cell_area`, `spoqc_border`, `segtraq_contamination` |
 | Gene, shared | `table_<method>.var` of every segmentation table (same values copied into each) | `feature_type`, signal vs negative control probes |
 | Gene | `table_<method>.var` | `segtraq_pct_unassigned`, `spoqc_morans_i` |
@@ -101,24 +93,23 @@ SpatialData object
 │     └── 'spoqc_hqcr_proseg'          (per segmentation)
 ├── Points
 │     └── 'transcripts'   x, y, z, feature_name, qv, transcript_id,
-│                         overlaps_nucleus, cell_id_vendor, cell_id_proseg, assign_prob_proseg
+│                         overlaps_nucleus, cell_id_vendor, cell_id_proseg, assign_prob_proseg,
+│                         x_proseg, y_proseg
 ├── Shapes
-│     ├── 'nucleus_boundaries_vendor'  (prior)
+│     ├── 'nucleus_boundaries_vendor'
 │     ├── 'cell_boundaries_vendor'
 │     └── 'cell_boundaries_proseg'
 └── Tables
-      ├── 'segmentations'              (one row per segmentation)
       ├── 'table_vendor'   → cell_boundaries_vendor
       └── 'table_proseg'   → cell_boundaries_proseg
 ```
 
 ## Storage format
 
-No new element types or on-disk structures. The proposal consists of naming conventions, column conventions and one extra table:
+No new element types or on-disk structures. The proposal consists of naming and column conventions only:
 
-- `segmentations` is stored as a table without a region link, with `obs` holding the rows and zero variables. Writing and reading a zero-variable table must be tested with current SpatialData versions.
 - Readers that do not know these conventions see ordinary images, points, shapes and tables.
-- Existing objects can be migrated by renaming the instrument's elements (`cell_boundaries` → `cell_boundaries_vendor`, `table` → `table_vendor`, `cell_id` → `cell_id_vendor`) and adding the `segmentations` table.
+- Existing objects can be migrated by renaming the instrument's elements (`cell_boundaries` → `cell_boundaries_vendor`, `table` → `table_vendor`, `cell_id` → `cell_id_vendor`).
 
 ## Implementation
 
@@ -127,8 +118,7 @@ No new element types or on-disk structures. The proposal consists of naming conv
   - adds `cell_id_<method>`, `cell_boundaries_<method>` and `table_<method>`.
 - Planned:
   - readers for Baysor, Segger and Cellpose;
-  - filling the `segmentations` table;
-  - `validate(sdata)` for ID links, prior pointers and counts vs `cell_id`.
+  - `validate(sdata)` for ID links and counts vs `cell_id`.
 
 ## Discussion
 
