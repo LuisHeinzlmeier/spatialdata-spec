@@ -32,6 +32,10 @@ Tools for segmenting spatial transcriptomics data, and tools for checking its qu
 
 Imaging-based, molecule-resolved data (Xenium, Atera, CosMx and MERSCOPE). Bin-based data (Visium HD, Stereo-seq) could also be covered by extending these conventions.
 
+### Compatibility
+
+Nothing changes on disk, so existing readers still work. Only code that uses the old names (e.g. `sdata["table"]`) must switch to the `*_vendor` names after migration.
+
 ## Data model
 
 ### 1. The segmentation result is the central unit
@@ -105,13 +109,6 @@ SpatialData object
       ├── 'table_vendor'   → cell_boundaries_vendor
       └── 'table_proseg'   → cell_boundaries_proseg
 ```
-
-## Storage format
-
-No new element types or on-disk structures. The proposal consists of naming and column conventions only:
-
-- Readers that do not know these conventions see ordinary images, points, shapes and tables.
-- Existing objects can be migrated by renaming the instrument's elements (`cell_boundaries` → `cell_boundaries_vendor`, `table` → `table_vendor`, `cell_id` → `cell_id_vendor`).
 
 ## Implementation
 
