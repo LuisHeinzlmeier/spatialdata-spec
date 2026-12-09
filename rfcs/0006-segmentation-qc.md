@@ -67,6 +67,8 @@ All transcripts from the instrument stay in `transcripts`. Instead of being filt
 
 `table_<method>.X` holds the counts for the cells in `cell_boundaries_<method>`. For methods with hard assignments, the count of gene `g` in cell `c` equals the number of transcripts with `cell_id_<method> == c` and `feature_name == g`. A validator can check this.
 
+We ensure that `X` always holds these aggregated counts. Other counts from a tool (e.g. expected counts) go to `layers`, under any name.
+
 ### 5. Where QC metrics go
 
 | Level | Location | Examples |
