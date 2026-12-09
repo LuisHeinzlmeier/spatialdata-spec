@@ -17,10 +17,9 @@ Tools for segmenting spatial transcriptomics data, and tools for checking its qu
 
 ### Problems
 
-1. **Outputs differ between tools.** Cellpose returns a label image only. Baysor returns per-transcript assignments with confidences and GeoJSON polygons. Proseg 3 writes SpatialData, but with generic names (`cell_boundaries`, `table`). Segger assigns transcripts but draws no boundaries.
-2. **Several segmentations per section collide.** Generic element names allow only one segmentation per object.
-3. **Transcripts are filtered inconsistently.** Tools drop low-quality or control transcripts from the points but not from the count matrix (SegTraQ #195), which biases QC metrics.
-4. **QC metrics have no fixed place.** Pixel maps, per-cell scores, per-gene values and section summaries end up in temporary files, in `obs` without prefixes, or nowhere.
+- Segmentation and QC tools each return their outputs in a different format.
+- There is no standard way to store multiple segmentations and their QC in one SpatialData object.
+- Transcripts may be filtered or repositioned, and the original transcripts get lost.
 
 ### Use cases
 
