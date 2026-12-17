@@ -3,7 +3,7 @@ rfc: 8
 title: "Semantic conventions for multiple segmentations and their quality control"
 authors: "Luis Heinzlmeier ([@LuisHeinzlmeier](https://github.com/LuisHeinzlmeier)), Daria Lazic ([@LazDaria](https://github.com/LazDaria)), Alex Lederer ([@arl94](https://github.com/arl94)), Amirhossein Nilchi ([@nilchia](https://github.com/nilchia)), [@SanArfin](https://github.com/SanArfin)"
 status: "planned"
-type: "data model"
+type: "semantics"
 created: 2026-12-17
 ---
 
