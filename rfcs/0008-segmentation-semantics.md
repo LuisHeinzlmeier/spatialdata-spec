@@ -11,17 +11,25 @@ created: 2026-12-17
 
 ## Abstract
 
-Tools for segmenting spatial transcriptomics data, and tools for checking its quality, each return their results in a different format. This makes it hard to compare the quality of different segmentations. This RFC proposes conventions for storing several segmentation results of the same section in one SpatialData object. Everything is organised around a **named segmentation result**. For each one we store the cells it produced and how it assigned the transcripts. QC metrics go to fixed places by level: pixel, transcript, cell, gene and section. For consistency, names use the QC tool as a prefix and the segmentation as suffix.
-
-## Description
+Segmentation and quality-control tools for spatial transcriptomics each use their own output format. 
+This makes it hard to compare the quality of different segmentations. 
+This RFC proposes conventions for storing several segmentation results of the same section in one SpatialData object. 
+Each segmentation result gets a name, and everything that belongs to it carries this name.
+Segmentation tools differ in what they output: some, for example, return cell boundaries, while others only return transcript assignments.
+A segmentation result may therefore not hold every element, but every element it holds must meet certain conditions.
+Elements of a segmentation result and its quality-control metrics go to fixed places and follow a predefined naming convention.
+With this standard, we hope to help everyone who relies on good segmentation results.
 
 ### Problems
 
 There is no standard yet for storing segmentation results and their quality control. Agreeing on one would help benchmarking and many other downstream tasks.
 
 - Segmentation and QC tools each return their outputs in a different format.
+- Segmentation methods differ in what they return:
+  - some return cell boundaries, others only transcript assignments or counts,
+  - some filter or reposition transcripts, so the original transcripts get lost.
 - There is no standard way to store multiple segmentations and their QC in one SpatialData object.
-- Transcripts may be filtered or repositioned, and the original transcripts get lost.
+- There are no shared functions to export a SpatialData object as input for a segmentation method, or to add a method's output back to it.
 
 ### Use cases
 
@@ -31,7 +39,8 @@ There is no standard yet for storing segmentation results and their quality cont
 
 ### Scope
 
-Imaging-based, molecule-resolved data (Xenium, Atera, CosMx and MERSCOPE). Bin-based data (Visium HD, Stereo-seq) could also be covered by extending these conventions.
+Imaging-based, molecule-resolved data (Xenium, Atera, CosMx and MERSCOPE).
+Bin-based data (Visium HD, Stereo-seq) could also be covered by extending these conventions.
 
 ### Compatibility
 
@@ -41,7 +50,7 @@ Nothing changes on disk, so existing readers still work. Only code that uses the
 
 ### 1. The segmentation result is the central unit
 
-Each segmentation result has a **name**, the method in lower case, or vendor for the instrument's own segmentation: `vendor`, `proseg`, `baysor`, `cellpose`, … (repeated runs, e.g. sampling from Proseg's probabilities, could be named `<method><n>`, e.g. `proseg1`, `proseg2`).
+Each segmentation result has a name, the method in lower case, or vendor for the instrument's own segmentation: `vendor`, `proseg`, `baysor`, `cellpose`, … (repeated runs, e.g. sampling from Proseg's probabilities, could be named `<method><n>`, e.g. `proseg1`, `proseg2`).
 
 Every element that belongs to a segmentation carries its name. Only the table and the cell column on the transcripts are required. Every name is reserved: an element that uses one must follow its rules.
 
