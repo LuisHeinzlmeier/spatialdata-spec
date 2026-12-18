@@ -20,6 +20,12 @@ A segmentation result may therefore not hold every element, but every element it
 Elements of a segmentation result and its quality-control metrics go to fixed places and follow a predefined naming convention.
 With this standard, we hope to help everyone who relies on good segmentation results.
 
+:::{figure} img/0008-summary.svg
+:alt: Three segmentation results, vendor, proseg and segger, in one SpatialData object. Top: the transcripts, shared by all segmentations and never filtered, with one column per segmentation, cell_id_vendor, cell_id_proseg and cell_id_segger. Each column is counted into its own table, table_cell_vendor, table_cell_proseg and table_cell_segger. The tables of vendor and proseg link through region to their own outlines, cell_boundaries_vendor and cell_boundaries_proseg; the table of segger links through region to the outlines of the vendor. Bottom: nucleus_boundaries_vendor, whose columns cell_id_vendor and cell_id_proseg give the cell of each nucleus in both segmentations.
+
+Three segmentation results in one SpatialData object: they share the transcripts, and each has its own table. A method without outlines of its own (here `segger`) links to those of another segmentation.
+:::
+
 ## Description
 
 ### Problems
