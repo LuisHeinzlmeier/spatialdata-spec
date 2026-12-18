@@ -52,7 +52,7 @@ Each segmentation result has a name, the method in lower case, or vendor for the
 
 Every element that belongs to a segmentation carries its name.
 No element is required: a segmentation result contains its method's own outputs and can reuse elements of other segmentation results through links.
-Every name is reserved, though: an element stored under one must meet the {ref}`conditions <rfc8-conditions>` below.
+Every name is reserved, though: an element stored under one must follow the rules below.
 
 | Element | Name | Content |
 | --- | --- | --- |
