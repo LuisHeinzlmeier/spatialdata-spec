@@ -3,7 +3,7 @@ rfc: 8
 title: "Semantic conventions for multiple segmentations and their quality control"
 authors: "Luis Heinzlmeier ([@LuisHeinzlmeier](https://github.com/LuisHeinzlmeier)), Daria Lazic ([@LazDaria](https://github.com/LazDaria)), Alex Lederer ([@arl94](https://github.com/arl94)), Amirhossein Nilchi ([@nilchia](https://github.com/nilchia)), [@SanArfin](https://github.com/SanArfin)"
 status: "draft"
-type: "data model"  # conventions on existing elements
+type: "semantics"
 created: 2026-12-17
 ---
 
@@ -134,7 +134,7 @@ SpatialData object
 4. Where should io functions live? During the OpenProblems.Bio x SpaceHack 5.0 hackathon, we drafted readers. Options:
    1. the segmentation tools adopt these conventions and write them themselves,
    2. `spatialdata-io`,
-   3. an own package.
+   3. a separate package.
 
    Options 2 and 3 must follow every tool release. To reduce this burden, a release could trigger an agent that updates the reader, merged automatically if tests pass and marked as automatically maintained.
 
